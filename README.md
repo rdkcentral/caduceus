@@ -1,12 +1,15 @@
 # caduceus
 (pronounced "kuh-doo-see-us")
 
-[![Build Status](https://github.com/xmidt-org/caduceus/actions/workflows/ci.yml/badge.svg)](https://github.com/xmidt-org/caduceus/actions/workflows/ci.yml)
-[![codecov.io](http://codecov.io/github/xmidt-org/caduceus/coverage.svg?branch=main)](http://codecov.io/github/xmidt-org/caduceus?branch=main)
-[![Go Report Card](https://goreportcard.com/badge/github.com/xmidt-org/caduceus)](https://goreportcard.com/report/github.com/xmidt-org/caduceus)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=xmidt-org_caduceus&metric=alert_status)](https://sonarcloud.io/dashboard?id=xmidt-org_caduceus)
-[![Apache V2 License](http://img.shields.io/badge/license-Apache%20V2-blue.svg)](https://github.com/xmidt-org/caduceus/blob/main/LICENSE)
-[![GitHub Release](https://img.shields.io/github/release/xmidt-org/caduceus.svg)](CHANGELOG.md)
+[![Build Status](https://github.com/rdkcentral/caduceus/actions/workflows/ci.yml/badge.svg)](https://github.com/rdkcentral/caduceus/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/rdkcentral/caduceus)](https://goreportcard.com/report/github.com/rdkcentral/caduceus)
+[![Apache V2 License](http://img.shields.io/badge/license-Apache%20V2-blue.svg)](https://github.com/rdkcentral/caduceus/blob/main/LICENSE)
+[![GitHub Release](https://img.shields.io/github/release/rdkcentral/caduceus.svg)](CHANGELOG.md)
+
+> [!NOTE]
+> This repository moved from [xmidt-org/caduceus](https://github.com/xmidt-org/caduceus).
+> The Go module path is now `github.com/rdkcentral/caduceus`. To migrate, change
+> imports of `github.com/xmidt-org/caduceus` to `github.com/rdkcentral/caduceus`.
 
 ## Summary
 The [XMiDT](https://xmidt.io/) server for delivering events from talaria to the
@@ -153,15 +156,15 @@ version 1.11 or greater. Find more information on the [Go website](https://golan
 
 You can directly use `go get` to put the caduceus binary into your `GOPATH`:
 ```bash
-GO111MODULE=on go get github.com/xmidt-org/caduceus
+GO111MODULE=on go get github.com/rdkcentral/caduceus
 ```
 
 You can also clone the repository yourself and build using make:
 
 ```bash
-mkdir -p $GOPATH/src/github.com/xmidt-org
-cd $GOPATH/src/github.com/xmidt-org
-git clone git@github.com:xmidt-org/caduceus.git
+mkdir -p $GOPATH/src/github.com/rdkcentral
+cd $GOPATH/src/github.com/rdkcentral
+git clone git@github.com:rdkcentral/caduceus.git
 cd caduceus
 make build
 ```
@@ -201,9 +204,9 @@ go mod vendor
 docker build -t caduceus:local -f deploy/Dockerfile .
 ```
 This allows you to test local changes to a dependency. For example, you can build 
-a caduceus image with the changes to an upcoming changes to [webpa-common](https://github.com/xmidt-org/webpa-common) by using the [replace](https://golang.org/ref/mod#go) directive in your go.mod file like so:
+a caduceus image with the changes to an upcoming changes to [webpa-common](https://github.com/rdkcentral/webpa-common) by using the [replace](https://golang.org/ref/mod#go) directive in your go.mod file like so:
 ```
-replace github.com/xmidt-org/webpa-common v1.10.2 => ../webpa-common
+replace github.com/rdkcentral/webpa-common v1.10.2 => ../webpa-common
 ```
 **Note:** if you omit `go mod vendor`, your build will fail as the path `../webpa-common` does not exist on the builder container.
 
