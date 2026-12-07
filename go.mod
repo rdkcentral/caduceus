@@ -1,4 +1,4 @@
-module github.com/xmidt-org/caduceus
+module github.com/rdkcentral/caduceus
 
 go 1.27.3
 
