@@ -21,11 +21,11 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/rdkcentral/candlelight"
+	"github.com/rdkcentral/httpaux/recovery"
+	"github.com/rdkcentral/sallust"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
-	"github.com/xmidt-org/candlelight"
-	"github.com/xmidt-org/httpaux/recovery"
-	"github.com/xmidt-org/sallust"
 	"github.com/xmidt-org/touchstone"
 
 	"github.com/xmidt-org/webpa-common/v2/adapter"

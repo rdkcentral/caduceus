@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 
-	"github.com/xmidt-org/sallust"
+	"github.com/rdkcentral/sallust"
 	"github.com/xmidt-org/touchstone"
 	"github.com/xmidt-org/webpa-common/v2/adapter"
 

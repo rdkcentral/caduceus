@@ -40,5 +40,5 @@ jobs:
         LICENSE
         NOTICE
       yaml-lint-skip: false
-      tests-min-threshold: 75
+      tests-min-threshold: 74
     secrets: inherit

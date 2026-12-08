@@ -8,8 +8,8 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/rdkcentral/wrp-go/v3"
 	"github.com/stretchr/testify/mock"
-	"github.com/xmidt-org/wrp-go/v3"
 )
 
 // mockHandler only needs to mock the `HandleRequest` method

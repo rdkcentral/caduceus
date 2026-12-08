@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xmidt-org/candlelight"
-	"github.com/xmidt-org/sallust"
+	"github.com/rdkcentral/candlelight"
+	"github.com/rdkcentral/sallust"
 	"go.uber.org/zap"
 )
 
