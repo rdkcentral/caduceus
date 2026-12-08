@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rdkcentral/ancla/model"
+	"github.com/rdkcentral/ancla/schema"
+	webhook "github.com/rdkcentral/webhook-schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/xmidt-org/ancla/model"
-	"github.com/xmidt-org/ancla/schema"
-	webhook "github.com/xmidt-org/webhook-schema"
 	"go.uber.org/zap"
 )
 

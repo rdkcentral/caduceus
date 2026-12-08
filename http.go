@@ -14,9 +14,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	uuid "github.com/satori/go.uuid"
 
-	"github.com/xmidt-org/sallust"
+	"github.com/rdkcentral/sallust"
+	"github.com/rdkcentral/wrp-go/v3"
 	"github.com/xmidt-org/webpa-common/v2/adapter"
-	"github.com/xmidt-org/wrp-go/v3"
 )
 
 // Below is the struct that will implement our ServeHTTP method

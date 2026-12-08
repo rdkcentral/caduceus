@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/rdkcentral/ancla/model"
+	"github.com/rdkcentral/ancla/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/xmidt-org/ancla/model"
-	"github.com/xmidt-org/ancla/schema"
 	"github.com/xmidt-org/bascule/acquire"
 	"go.uber.org/zap"
 )

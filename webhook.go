@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xmidt-org/ancla/model"
-	"github.com/xmidt-org/ancla/schema"
+	"github.com/rdkcentral/ancla/model"
+	"github.com/rdkcentral/ancla/schema"
 	"go.uber.org/zap"
 )
 
