@@ -556,8 +556,8 @@ github.com/xmidt-org/httpaux v0.4.7 h1:NLmppVbjdZJ90MdtmMZcu05xour4UhsziL+UHJMjC
 github.com/xmidt-org/httpaux v0.4.7/go.mod h1:t+5YuVNn1vWYVVS30MbdprFEkSL+wWCrJWti+7LP+ls=
 github.com/xmidt-org/sallust v0.2.4 h1:+87+5U8svbxvuz+Fg0fJoPCdY9LmlACKSq+NW3dqkFg=
 github.com/xmidt-org/sallust v0.2.4/go.mod h1:cJRPe2D9gDzCrA18y4XbOJmhAJH2Q1vvz+tZVnUH87Y=
-github.com/xmidt-org/touchstone v0.1.9 h1:4ziNLcZxmxeVtCtiXhFX2gBovzrPMFyrykvpBJn8OUw=
-github.com/xmidt-org/touchstone v0.1.9/go.mod h1:qlgAd8c/5JEX6ZajuysVAK85bvE0v5vZVmyKvqx4Yhw=
+github.com/xmidt-org/touchstone v0.1.10 h1:GGPGYwWnQWrKV/SnI0YWHJuzvtHbjbVHXGdaTHHpmYQ=
+github.com/xmidt-org/touchstone v0.1.10/go.mod h1:zo253/4uUrg7TXReSpRA7azz3Y5cxtQ3oMItz/q6JKo=
 github.com/xmidt-org/webpa-common/v2 v2.7.0 h1:mltl3D7TKDaDuvFIl9t/3wHLM2JyD8rGsTkNt6r+1oo=
 github.com/xmidt-org/webpa-common/v2 v2.7.0/go.mod h1:1cmQapNOF1XwcNc82hbxLudhoYwg+yb3YHdk+DbL32k=
 github.com/xmidt-org/wrp-go/v3 v3.7.0 h1:m9ghdq79Zzb0WjomUJ02rzFpI0RK8KTjArYpNIwx1fc=

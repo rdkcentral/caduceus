@@ -24,7 +24,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/xmidt-org/bascule v0.11.6
 	github.com/xmidt-org/clortho v0.5.5
-	github.com/xmidt-org/touchstone v0.1.9
+	github.com/xmidt-org/touchstone v0.1.10
 	github.com/xmidt-org/webpa-common/v2 v2.7.0
 	go.opentelemetry.io/contrib/instrumentation/github.com/gorilla/mux/otelmux v0.72.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
