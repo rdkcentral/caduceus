@@ -104,7 +104,7 @@ require (
 	github.com/xmidt-org/arrange v0.4.0 // indirect
 	github.com/xmidt-org/candlelight v0.2.1 // indirect
 	github.com/xmidt-org/chronon v0.1.15 // indirect
-	github.com/xmidt-org/httpaux v0.4.5 // indirect
+	github.com/xmidt-org/httpaux v0.4.7 // indirect
 	github.com/xmidt-org/sallust v0.2.4 // indirect
 	github.com/xmidt-org/wrp-go/v3 v3.7.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
