@@ -8,24 +8,25 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
 	"github.com/go-kit/kit/metrics"
 	"github.com/rdkcentral/bascule"
 	"github.com/rdkcentral/bascule/basculehttp"
+	"github.com/rdkcentral/bascule/basculehttp/basculecaps"
 	"github.com/rdkcentral/webpa-common/v2/xmetrics"
 	"github.com/spf13/cast"
 	"go.uber.org/zap"
 )
 
 const (
-	reasonMissingValues            = "auth_is_missing_values"
-	reasonUndeterminedID           = "undetermined_partner_ID"
-	reasonUndeterminedCapabilities = "undetermined_capabilities"
-	reasonEmptyCapabilities        = "empty_capabilities_list"
-	reasonNoCapabilitiesMatch      = "no_capabilities_match"
-	reasonUnknown                  = "unknown"
+	reasonMissingValues       = "auth_is_missing_values"
+	reasonUndeterminedID      = "undetermined_partner_ID"
+	reasonEmptyCapabilities   = "empty_capabilities_list"
+	reasonNoCapabilitiesMatch = "no_capabilities_match"
+	reasonUnknown             = "unknown"
 
 	wildcardPartner = "wildcard"
 	manyPartners    = "many"
@@ -43,29 +44,13 @@ const (
 )
 
 var (
-	capabilityKeys = []string{"capabilities"}
-	partnerKeys    = []string{"allowedResources", "allowedPartners"}
+	partnerKeys = []string{"allowedResources", "allowedPartners"}
 
-	errNoAttributes         = reasonError{err: errors.New("token has no attributes"), reason: reasonMissingValues}
-	errNoCapabilities       = reasonError{err: errors.New("expected at least one capability"), reason: reasonEmptyCapabilities}
-	errNoCapabilityMatch    = reasonError{err: errors.New("no valid capability for endpoint"), reason: reasonNoCapabilitiesMatch}
-	errGettingCapabilities  = reasonError{err: errors.New("couldn't get capabilities from attributes"), reason: reasonUndeterminedCapabilities}
-	errCapabilitiesNotSlice = reasonError{err: errors.New("expected a string slice"), reason: reasonUndeterminedCapabilities}
-	errGettingPartnerIDs    = errors.New("couldn't get partner IDs from attributes")
-	errEmptyPrincipal       = errors.New("empty principal")
-	errBasicCredentials     = errors.New("unknown user or wrong password")
+	errNoAttributes      = errors.New("token has no attributes")
+	errGettingPartnerIDs = errors.New("couldn't get partner IDs from attributes")
+	errEmptyPrincipal    = errors.New("empty principal")
+	errBasicCredentials  = errors.New("unknown user or wrong password")
 )
-
-// reasonError is an error that also says why it happened, for the reason label
-// of the capability check metric.
-type reasonError struct {
-	err    error
-	reason string
-}
-
-func (e reasonError) Error() string  { return e.err.Error() }
-func (e reasonError) Unwrap() error  { return e.err }
-func (e reasonError) Reason() string { return e.reason }
 
 // checksFailedError marks an error from the authorization step, so that it is
 // answered as a failed check rather than as a failed authentication.
@@ -224,47 +209,51 @@ func (rules bearerRules) Approve(ctx context.Context, request *http.Request, tok
 	return nil
 }
 
-type capabilityEndpointCheck struct {
-	prefix    *regexp.Regexp
-	allMethod string
-}
-
-func (check capabilityEndpointCheck) Name() string { return "regex" }
-
-func (check capabilityEndpointCheck) Authorized(capability, path, method string) bool {
-	parts := check.prefix.FindStringSubmatch(capability)
-	if len(parts) < 3 || (parts[2] != check.allMethod && parts[2] != strings.ToLower(method)) {
-		return false
-	}
-	pattern, err := regexp.Compile(parts[1])
-	if err != nil {
-		return false
-	}
-	match := pattern.FindStringIndex(path)
-	return len(match) > 0 && match[0] == 0
-}
-
 // capabilityMetricValidator checks that a token has a capability for the
 // request, and counts the result.  Unless it enforces, a failed check doesn't
 // reject the request.
 type capabilityMetricValidator struct {
-	checker   capabilityEndpointCheck
+	approver  *basculecaps.Approver
+	normalize func(url.URL) url.URL
 	counter   metrics.Counter
 	endpoints []*regexp.Regexp
 	enforce   bool
-
-	// pathPrefix is removed from the request path before it is checked, so
-	// that capabilities don't depend on the API version.
-	pathPrefix string
 }
 
-func (validator capabilityMetricValidator) withPathPrefix(prefix string) *capabilityMetricValidator {
-	validator.pathPrefix = prefix
-	return &validator
+// newCapabilityValidator builds the capability check for one API version.
+// pathPrefix is removed from the request path before it is checked, so that
+// capabilities don't depend on the API version.
+func newCapabilityValidator(cfg CapabilityConfig, pathPrefix string, counter metrics.Counter, endpoints []*regexp.Regexp) (*capabilityMetricValidator, error) {
+	normalize := func(u url.URL) url.URL {
+		u.Path = strings.TrimPrefix(u.Path, pathPrefix)
+		u.RawPath = strings.TrimPrefix(u.RawPath, pathPrefix)
+		return u
+	}
+
+	options := []basculecaps.ApproverOption{
+		basculecaps.WithPrefixRegexes(cfg.Prefix),
+		basculecaps.WithURLNormalizeFunc(normalize),
+	}
+	if cfg.AcceptAllMethod != "" {
+		options = append(options, basculecaps.WithAllMethod(cfg.AcceptAllMethod))
+	}
+
+	approver, err := basculecaps.NewApprover(options...)
+	if err != nil {
+		return nil, err
+	}
+
+	return &capabilityMetricValidator{
+		approver:  approver,
+		normalize: normalize,
+		counter:   counter,
+		endpoints: endpoints,
+		enforce:   cfg.Type == "enforce",
+	}, nil
 }
 
-func (validator *capabilityMetricValidator) Approve(_ context.Context, request *http.Request, token bascule.Token) error {
-	client, partner, endpoint, reason, err := validator.check(request, token)
+func (validator *capabilityMetricValidator) Approve(ctx context.Context, request *http.Request, token bascule.Token) error {
+	client, partner, endpoint, reason, err := validator.check(ctx, request, token)
 	outcome := "accepted"
 	if err != nil && validator.enforce {
 		outcome = "rejected"
@@ -276,7 +265,7 @@ func (validator *capabilityMetricValidator) Approve(_ context.Context, request *
 	return nil
 }
 
-func (validator *capabilityMetricValidator) check(request *http.Request, token bascule.Token) (client, partner, endpoint, reason string, err error) {
+func (validator *capabilityMetricValidator) check(ctx context.Context, request *http.Request, token bascule.Token) (client, partner, endpoint, reason string, err error) {
 	client = token.Principal()
 	attributes, ok := token.(bascule.AttributesAccessor)
 	if !ok {
@@ -292,7 +281,8 @@ func (validator *capabilityMetricValidator) check(request *http.Request, token b
 	}
 	partner = determinePartnerMetric(partners)
 
-	path := strings.TrimPrefix(request.URL.EscapedPath(), validator.pathPrefix)
+	normalized := validator.normalize(*request.URL)
+	path := normalized.EscapedPath()
 	endpoint = endpointNotRecognized
 	for _, pattern := range validator.endpoints {
 		match := pattern.FindStringIndex(path)
@@ -302,39 +292,17 @@ func (validator *capabilityMetricValidator) check(request *http.Request, token b
 		}
 	}
 
-	err = validator.checkCapabilities(attributes, path, request.Method)
-	if err != nil {
+	err = validator.approver.Approve(ctx, request, token)
+	switch {
+	case err == nil:
+	case errors.Is(err, basculecaps.ErrNoCapabilities):
+		reason = reasonEmptyCapabilities
+	case errors.Is(err, basculecaps.ErrNoMatchingCapability):
+		reason = reasonNoCapabilitiesMatch
+	default:
 		reason = reasonUnknown
-		var reasoner interface{ Reason() string }
-		if errors.As(err, &reasoner) {
-			reason = reasoner.Reason()
-		}
 	}
 	return
-}
-
-func (validator *capabilityMetricValidator) checkCapabilities(attributes bascule.AttributesAccessor, path, method string) error {
-	value, ok := bascule.GetAttribute[any](attributes, capabilityKeys...)
-	if !ok {
-		return fmt.Errorf("%w using key path %v", errGettingCapabilities, capabilityKeys)
-	}
-
-	capabilities, err := cast.ToStringSliceE(value)
-	if err != nil {
-		return fmt.Errorf("%w for capabilities \"%v\": %w", errCapabilitiesNotSlice, value, err)
-	}
-
-	if len(capabilities) == 0 {
-		return errNoCapabilities
-	}
-
-	for _, capability := range capabilities {
-		if validator.checker.Authorized(capability, path, method) {
-			return nil
-		}
-	}
-
-	return fmt.Errorf("%w in [%v] with %v endpoint checker", errNoCapabilityMatch, capabilities, validator.checker.Name())
 }
 
 // determinePartnerMetric chooses the partner label of the capability check

@@ -139,7 +139,7 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 		name       string
 		mode       string
 		claims     jwt.MapClaims
-		leeway     map[string]int64
+		skew       time.Duration
 		method     jwt.SigningMethod
 		wrongKey   bool
 		omitKeyID  bool
@@ -156,14 +156,14 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 		{name: "expired", claims: jwt.MapClaims{"exp": now - 60}, status: http.StatusUnauthorized},
 		{name: "not yet valid", claims: jwt.MapClaims{"nbf": now + 60}, status: http.StatusUnauthorized},
 		{name: "future issued at", claims: jwt.MapClaims{"iat": now + 60}, status: http.StatusUnauthorized},
-		{name: "expiry leeway", claims: jwt.MapClaims{"exp": now - 60}, leeway: map[string]int64{"exp": -120}, status: http.StatusNoContent},
-		{name: "not before leeway", claims: jwt.MapClaims{"nbf": now + 60}, leeway: map[string]int64{"nbf": -120}, status: http.StatusNoContent},
-		{name: "issued at leeway", claims: jwt.MapClaims{"iat": now + 60}, leeway: map[string]int64{"iat": -120}, status: http.StatusNoContent},
+		{name: "expiry skew", claims: jwt.MapClaims{"exp": now - 60}, skew: 2 * time.Minute, status: http.StatusNoContent},
+		{name: "not before skew", claims: jwt.MapClaims{"nbf": now + 60}, skew: 2 * time.Minute, status: http.StatusNoContent},
+		{name: "issued at skew", claims: jwt.MapClaims{"iat": now + 60}, skew: 2 * time.Minute, status: http.StatusNoContent},
 		{name: "missing principal", claims: jwt.MapClaims{"sub": nil}, status: http.StatusUnauthorized},
 		{name: "empty principal", claims: jwt.MapClaims{"sub": ""}, status: http.StatusForbidden},
 		{name: "disabled capabilities", claims: jwt.MapClaims{"capabilities": nil, "allowedResources": nil}, status: http.StatusNoContent},
-		{name: "monitor missing capabilities", mode: "monitor", claims: jwt.MapClaims{"capabilities": nil}, status: http.StatusNoContent, reason: "undetermined_capabilities"},
-		{name: "enforce missing capabilities", mode: "enforce", claims: jwt.MapClaims{"capabilities": nil}, status: http.StatusForbidden, reason: "undetermined_capabilities"},
+		{name: "monitor missing capabilities", mode: "monitor", claims: jwt.MapClaims{"capabilities": nil}, status: http.StatusNoContent, reason: "empty_capabilities_list"},
+		{name: "enforce missing capabilities", mode: "enforce", claims: jwt.MapClaims{"capabilities": nil}, status: http.StatusForbidden, reason: "empty_capabilities_list"},
 		{name: "empty capabilities", mode: "enforce", claims: jwt.MapClaims{"capabilities": []string{}}, status: http.StatusForbidden, reason: "empty_capabilities_list"},
 		{name: "missing partners", mode: "enforce", claims: jwt.MapClaims{"allowedResources": nil}, status: http.StatusForbidden, reason: "undetermined_partner_ID"},
 		{name: "monitor missing partners", mode: "monitor", claims: jwt.MapClaims{"allowedResources": nil}, status: http.StatusNoContent, reason: "undetermined_partner_ID"},
@@ -176,10 +176,10 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config := viper.New()
-			config.Set("jwtValidator.config.resolve.template", keyServer.URL+"/{keyID}")
+			config.Set("jwtValidator.config.perKeys", []map[string]interface{}{{"template": keyServer.URL + "/{keyID}"}})
 			config.Set("capabilityCheck", CapabilityConfig{Type: test.mode, Prefix: "xmidt:", AcceptAllMethod: "all", EndpointBuckets: []string{"notify\\b"}})
-			for claim, value := range test.leeway {
-				config.Set("jwtValidator.leeway."+claim, value)
+			if test.skew > 0 {
+				config.Set("jwtValidator.acceptableSkew", test.skew)
 			}
 			router, registry := authenticationTestRouter(t, config)
 			claims := jwt.MapClaims{
@@ -269,7 +269,7 @@ func TestJWTRefreshSource(t *testing.T) {
 	require.NoError(t, os.WriteFile(keyFile, keySet, 0o600))
 
 	config := viper.New()
-	config.Set("jwtValidator.config.refresh.sources", []map[string]interface{}{{"uri": keyFile, "interval": "1h"}})
+	config.Set("jwtValidator.config.keySets", []map[string]interface{}{{"sources": []map[string]interface{}{{"uri": keyFile, "refreshInterval": "1h"}}}})
 	router, registry := authenticationTestRouter(t, config)
 
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": "client", "exp": time.Now().Add(time.Hour).Unix()})
@@ -293,7 +293,7 @@ func TestJWTRefreshSource(t *testing.T) {
 
 func TestInvalidKeyConfig(t *testing.T) {
 	config := viper.New()
-	config.Set("jwtValidator.config.resolve.template", "ftp://keys.example.com/{keyID}")
+	config.Set("jwtValidator.config.perKeys", []map[string]interface{}{{"template": "ftp://keys.example.com/{keyID}"}})
 	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
 	require.NoError(t, err)
 	_, err = authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, nil)

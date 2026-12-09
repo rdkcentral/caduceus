@@ -13,7 +13,9 @@ import (
 	"os/signal"
 	"regexp"
 	"syscall"
+	"time"
 
+	"github.com/go-kit/kit/metrics"
 	"github.com/gorilla/mux"
 	"github.com/justinas/alice"
 	"github.com/lestrrat-go/jwx/v4/jwt"
@@ -47,9 +49,9 @@ type JWTValidator struct {
 	// Config is used to create the key providers for JWT verification keys
 	Config KeyConfig `json:"config"`
 
-	// Leeway is used to set the amount of time buffer should be given to JWT
-	// time values, such as nbf
-	Leeway Leeway
+	// AcceptableSkew is how far the exp, nbf and iat claims of a JWT may be
+	// off, to allow for clock differences.
+	AcceptableSkew time.Duration
 }
 
 func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, registry xmetrics.Registry, tf *touchstone.Factory, sw *ServerHandler, router *mux.Router, prevVersionSupport bool) (*mux.Router, error) {
@@ -105,10 +107,12 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 		return &alice.Chain{}, fmt.Errorf("failed to create key provider: %w", err)
 	}
 
-	if keys.KeySet != nil {
-		// context.Background() is for the unused `context.Context` argument in Start
-		if err := keys.KeySet.Start(context.Background()); err != nil {
-			return &alice.Chain{}, fmt.Errorf("failed to start key refresh: %w", err)
+	if len(keys.KeySets) > 0 {
+		for _, keySet := range keys.KeySets {
+			// context.Background() is for the unused `context.Context` argument in Start
+			if err := keySet.Start(context.Background()); err != nil {
+				return &alice.Chain{}, fmt.Errorf("failed to start key refresh: %w", err)
+			}
 		}
 
 		// Shutdown the refresh goroutines when SIGTERM
@@ -116,8 +120,10 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 		signal.Notify(sigs, syscall.SIGTERM)
 		go func() {
 			<-sigs
-			// context.Background() is for the unused `context.Context` argument in Stop
-			keys.KeySet.Stop(context.Background())
+			for _, keySet := range keys.KeySets {
+				// context.Background() is for the unused `context.Context` argument in Stop
+				keySet.Stop(context.Background())
+			}
 		}()
 	}
 
@@ -129,12 +135,16 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 	}
 
 	if keys.Provider != nil {
-		parseOptions := append([]jwt.ParseOption{
+		parseOptions := []jwt.ParseOption{
 			jwt.WithKeyProvider(keys.Provider),
 			// a token without a subject can't be authenticated, but one with an
 			// empty subject is rejected later, by the checks
 			jwt.WithRequiredClaim("sub"),
-		}, validateOptions(jwtVal.Leeway)...)
+		}
+		if jwtVal.AcceptableSkew > 0 {
+			parseOptions = append(parseOptions, jwt.WithAcceptableSkew(jwtVal.AcceptableSkew))
+		}
+
 		parser, err := basculejwt.NewTokenParser(parseOptions...)
 		if err != nil {
 			return &alice.Chain{}, fmt.Errorf("failed to create jwt parser: %w", err)
@@ -159,17 +169,14 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 	}
 
 	// only add capability check if the configuration is set
-	var capabilities *capabilityMetricValidator
 	var capabilityCheck CapabilityConfig
 	v.UnmarshalKey("capabilityCheck", &capabilityCheck)
-	if capabilityCheck.Type == "enforce" || capabilityCheck.Type == "monitor" {
-		var endpoints []*regexp.Regexp
-		prefix, err := regexp.Compile("^" + capabilityCheck.Prefix + "(.+):(.+?)$")
-		if err != nil {
+	checkCapabilities := capabilityCheck.Type == "enforce" || capabilityCheck.Type == "monitor"
 
-			// nolint:errorlint
-			return nil, fmt.Errorf("failed to create capability check: %v", err)
-		}
+	var endpoints []*regexp.Regexp
+	var capabilityCounter metrics.Counter
+	if checkCapabilities {
+		capabilityCounter = registry.NewCounter("auth_capability_check")
 		for _, e := range capabilityCheck.EndpointBuckets {
 			r, err := regexp.Compile(e)
 			if err != nil {
@@ -178,22 +185,18 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 			}
 			endpoints = append(endpoints, r)
 		}
-		capabilities = &capabilityMetricValidator{
-			checker: capabilityEndpointCheck{
-				prefix: prefix, allMethod: capabilityCheck.AcceptAllMethod,
-			},
-			counter:   registry.NewCounter("auth_capability_check"),
-			endpoints: endpoints,
-			enforce:   capabilityCheck.Type == "enforce",
-		}
 	}
 
 	// the two API versions differ in the paths capabilities are checked against
 	// and in how a rejected request is answered
 	newChain := func(path string, legacy bool) (alice.Chain, error) {
 		rules := bearerRules{}
-		if capabilities != nil {
-			rules.capabilities = capabilities.withPathPrefix(path)
+		if checkCapabilities {
+			var err error
+			rules.capabilities, err = newCapabilityValidator(capabilityCheck, path, capabilityCounter, endpoints)
+			if err != nil {
+				return alice.Chain{}, fmt.Errorf("failed to create capability check: %w", err)
+			}
 		}
 
 		authorizer, err := basculehttp.NewAuthorizer(
@@ -246,16 +249,4 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 		})
 	})
 	return &versionCompatibleAuth, nil
-}
-
-// validateOptions are the jwt options that check the time claims of a token
-// with the leeway.
-func validateOptions(leeway Leeway) []jwt.ParseOption {
-	validators := leeway.validators()
-	options := make([]jwt.ParseOption, 0, len(validators))
-	for _, v := range validators {
-		options = append(options, v)
-	}
-
-	return options
 }

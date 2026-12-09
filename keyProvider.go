@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jws"
-	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/rdkcentral/clortho"
 	"github.com/rdkcentral/clortho/clorthometrics"
 	"github.com/rdkcentral/clortho/clorthozap"
@@ -29,74 +29,39 @@ const (
 	// every token lookup that waits on it.
 	defaultKeyClientTimeout = 30 * time.Second
 
-	// defaultKeyDialerTimeout bounds connection establishment to a key server.
+	// defaultKeyDialerTimeout bounds connection establishment to a key server
+	// when the configuration gives no timeout.
 	defaultKeyDialerTimeout = 5 * time.Second
 )
 
-// KeyConfig is the jwtValidator.config section.  It keeps the layout of the
-// clortho.Config that clortho removed in v0.5.
+// KeyConfig is the jwtValidator.config section: the providers of JWT
+// verification keys and the HTTP client they reach key servers with.
+//
+// The provider lists are clortho's own configuration types.  They carry no
+// struct tags, so a key in the file is the field name, matched without regard
+// to case: keySets, sources, uri, refreshInterval, and so on.  The one field a
+// file cannot hold, the *http.Client of each source, is filled in from Client.
 type KeyConfig struct {
-	// Resolve is how a key is fetched when a token names one that isn't held.
-	Resolve ResolveConfig
+	// Client configures the HTTP client given to every http or https key
+	// source and to every per-key provider.
+	Client KeyClientConfig
 
-	// Refresh is how keys are fetched ahead of any token.
-	Refresh RefreshConfig
+	// KeySets, PerKeys and Fixed are the providers to build.  Keys that are
+	// refreshed on a schedule (KeySets) and fixed keys are asked for before
+	// keys fetched on demand (PerKeys).
+	KeySets []clortho.KeySetConfig
+	PerKeys []clortho.PerKeyConfig
+	Fixed   []clortho.FixedKeyConfig
 }
 
-// ResolveConfig configures fetching individual keys on demand.
-type ResolveConfig struct {
-	// Template is the URL a key is fetched from, with {keyID} where the key ID
-	// goes.
-	Template string
+// KeyClientConfig configures the HTTP client used to fetch keys.
+type KeyClientConfig struct {
+	// ClientTimeout bounds a whole exchange with a key server, including
+	// reading the body.  Defaults to 30s.
+	ClientTimeout time.Duration
 
-	// Timeout bounds a single fetch.  Defaults to 30s.
-	Timeout time.Duration
-}
-
-// RefreshConfig configures fetching keys on a schedule.
-type RefreshConfig struct {
-	Sources []RefreshSource
-}
-
-// RefreshSource is one location keys are polled from.
-type RefreshSource struct {
-	// URI is a file path, or a file, http or https URI.
-	URI string
-
-	// Interval is the time between refreshes when the source gives no hint.
-	Interval time.Duration
-
-	// MinInterval is the shortest time between refreshes.
-	MinInterval time.Duration
-
-	// Jitter is the randomization factor applied to the interval, between 0.0
-	// and 1.0, exclusive.
-	Jitter float64
-}
-
-// Leeway is the buffer given to the time claims of a JWT to allow for clock
-// skew, in seconds.  A negative value lengthens how long a token is accepted.
-type Leeway struct {
-	EXP int64 `json:"expLeeway"`
-	NBF int64 `json:"nbfLeeway"`
-	IAT int64 `json:"iatLeeway"`
-}
-
-// validators checks the exp, nbf and iat claims of a token with the leeway.
-func (l Leeway) validators() []jwt.ValidateOption {
-	withSkew := func(v jwt.Validator, seconds int64) jwt.ValidateOption {
-		skew := -time.Duration(seconds) * time.Second
-		return jwt.WithValidator(jwt.ValidatorFunc(func(ctx context.Context, token jwt.Token) error {
-			return v.Validate(jwt.SetValidationCtxSkew(ctx, skew), token)
-		}))
-	}
-
-	return []jwt.ValidateOption{
-		jwt.WithResetValidators(true),
-		withSkew(jwt.IsExpirationValid(), l.EXP),
-		withSkew(jwt.IsNbfValid(), l.NBF),
-		withSkew(jwt.IsIssuedAtValid(), l.IAT),
-	}
+	// NetDialerTimeout bounds connection establishment.  Defaults to 5s.
+	NetDialerTimeout time.Duration
 }
 
 // keySource is what newKeyProvider makes from a KeyConfig.
@@ -105,76 +70,81 @@ type keySource struct {
 	// names no source of keys.
 	Provider jws.KeyProvider
 
-	// KeySet polls the refresh sources.  It is nil when there are none.
-	KeySet *clortho.KeySetProvider
+	// KeySets poll their sources, and must be started and stopped.
+	KeySets []*clortho.KeySetProvider
 }
 
-// newKeyProvider builds the providers for cfg.  Keys that are refreshed on a
-// schedule are asked for first, since a token can't make them send a request,
-// and then the key is fetched on demand.  A token without a key ID is verified
-// with the key defaultKeyID.
+// keyListener listens to both the refreshes of key sets and the fetches of
+// single keys.
+type keyListener interface {
+	clortho.Listener
+	clortho.FetchListener
+}
+
+// newKeyProvider builds the providers cfg asks for.  A token without a key ID
+// is verified with the key defaultKeyID.
 func newKeyProvider(cfg KeyConfig, logger *zap.Logger, factory *touchstone.Factory) (keySource, error) {
 	var (
 		source    keySource
 		providers combinedKeyProvider
-		listeners []interface {
-			clortho.Listener
-			clortho.FetchListener
-		}
+		perKeys   []*clortho.PerKeyProvider
+		errs      []error
+		client    = newKeyHTTPClient(cfg.Client)
 	)
 
-	if len(cfg.Refresh.Sources) > 0 {
-		client := newKeyHTTPClient(defaultKeyClientTimeout)
-		setConfig := clortho.KeySetConfig{Sources: make([]clortho.RefreshSource, 0, len(cfg.Refresh.Sources))}
-		for _, s := range cfg.Refresh.Sources {
-			rs := clortho.RefreshSource{
-				URI:                s.URI,
-				RefreshInterval:    s.Interval,
-				MinRefreshInterval: s.MinInterval,
-				JitterPercentage:   s.Jitter * 100,
-			}
-			if isHTTPURI(s.URI) {
-				rs.Client = client
-			}
-			setConfig.Sources = append(setConfig.Sources, rs)
-		}
-
-		keySet, err := clortho.NewKeySetProvider(setConfig)
+	for i, c := range cfg.Fixed {
+		p, err := clortho.NewFixedKeyProvider(c)
 		if err != nil {
-			return source, err
+			errs = append(errs, fmt.Errorf("fixed key provider %d: %w", i, err))
+			continue
 		}
 
-		source.KeySet = keySet
-		providers = append(providers, keySet)
+		providers = append(providers, p)
 	}
 
-	var perKey *clortho.PerKeyProvider
-	if cfg.Resolve.Template != "" {
-		timeout := cfg.Resolve.Timeout
-		if timeout <= 0 {
-			timeout = defaultKeyClientTimeout
+	for i, c := range cfg.KeySets {
+		// a file source takes no client, and clortho rejects one that is given one
+		for j := range c.Sources {
+			if isHTTPURI(c.Sources[j].URI) {
+				c.Sources[j].Client = client
+			}
 		}
 
-		var err error
-		perKey, err = clortho.NewPerKeyProvider(clortho.PerKeyConfig{
-			Template: cfg.Resolve.Template,
-			Client:   newKeyHTTPClient(timeout),
-		})
+		p, err := clortho.NewKeySetProvider(c)
 		if err != nil {
-			return source, err
+			errs = append(errs, fmt.Errorf("key set provider %d: %w", i, err))
+			continue
 		}
 
-		providers = append(providers, perKey)
+		source.KeySets = append(source.KeySets, p)
+		providers = append(providers, p)
+	}
+
+	for i, c := range cfg.PerKeys {
+		c.Client = client
+		p, err := clortho.NewPerKeyProvider(c)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("per-key provider %d: %w", i, err))
+			continue
+		}
+
+		perKeys = append(perKeys, p)
+		providers = append(providers, p)
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return keySource{}, err
 	}
 
 	if len(providers) == 0 {
 		return source, nil
 	}
 
+	var listeners []keyListener
 	if logger != nil {
 		l, err := clorthozap.NewListener(clorthozap.WithLogger(logger))
 		if err != nil {
-			return source, err
+			return keySource{}, err
 		}
 
 		listeners = append(listeners, l)
@@ -183,19 +153,19 @@ func newKeyProvider(cfg KeyConfig, logger *zap.Logger, factory *touchstone.Facto
 	if factory != nil {
 		l, err := clorthometrics.NewListener(clorthometrics.WithFactory(factory))
 		if err != nil {
-			return source, err
+			return keySource{}, err
 		}
 
 		listeners = append(listeners, l)
 	}
 
 	for _, l := range listeners {
-		if source.KeySet != nil {
-			source.KeySet.AddListener(l)
+		for _, p := range source.KeySets {
+			p.AddListener(l)
 		}
 
-		if perKey != nil {
-			perKey.AddListener(l)
+		for _, p := range perKeys {
+			p.AddListener(l)
 		}
 	}
 
@@ -214,14 +184,22 @@ func isHTTPURI(uri string) bool {
 
 // newKeyHTTPClient builds the client keys are fetched with.  Keys come from
 // the configured URI and nowhere else, so redirects are not followed.
-func newKeyHTTPClient(timeout time.Duration) *http.Client {
+func newKeyHTTPClient(cfg KeyClientConfig) *http.Client {
+	if cfg.ClientTimeout <= 0 {
+		cfg.ClientTimeout = defaultKeyClientTimeout
+	}
+
+	if cfg.NetDialerTimeout <= 0 {
+		cfg.NetDialerTimeout = defaultKeyDialerTimeout
+	}
+
 	return &http.Client{
-		Timeout: timeout,
+		Timeout: cfg.ClientTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 		Transport: &http.Transport{
-			DialContext:     (&net.Dialer{Timeout: defaultKeyDialerTimeout}).DialContext,
+			DialContext:     (&net.Dialer{Timeout: cfg.NetDialerTimeout}).DialContext,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 		},
 	}
