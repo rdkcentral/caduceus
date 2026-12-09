@@ -7,7 +7,6 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +21,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/rdkcentral/sallust"
@@ -310,14 +310,15 @@ func TestBasicCredentialsNotLogged(t *testing.T) {
 	require.NoError(t, err)
 
 	// a bad entry is reported by its position in the list
+	// render each entry as the logger would, so that every kind of field,
+	// including raw bytes, is checked as the text it logs
+	encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
 	var positions []int64
 	for _, entry := range logs.All() {
+		line, err := encoder.EncodeEntry(entry.Entry, entry.Context)
+		require.NoError(t, err)
 		for _, secret := range []string{password, valid, noPassword, malformed} {
-			require.NotContains(t, entry.Message, secret)
-			for _, field := range entry.Context {
-				require.NotContains(t, field.String, secret)
-				require.NotContains(t, fmt.Sprint(field.Interface), secret)
-			}
+			require.NotContains(t, line.String(), secret)
 		}
 
 		for _, field := range entry.Context {
