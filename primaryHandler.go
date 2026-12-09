@@ -9,10 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"os/signal"
 	"regexp"
-	"syscall"
 	"time"
 
 	"github.com/go-kit/kit/metrics"
@@ -54,11 +51,10 @@ type JWTValidator struct {
 	AcceptableSkew time.Duration
 }
 
-func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, registry xmetrics.Registry, tf *touchstone.Factory, sw *ServerHandler, router *mux.Router, prevVersionSupport bool) (*mux.Router, error) {
-	auth, err := authenticationMiddleware(v, l, registry, tf)
+func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, registry xmetrics.Registry, tf *touchstone.Factory, sw *ServerHandler, router *mux.Router, prevVersionSupport bool) (*mux.Router, func(context.Context) error, error) {
+	auth, stopKeySets, err := authenticationMiddleware(v, l, registry, tf)
 	if err != nil {
-		// nolint:errorlint
-		return nil, fmt.Errorf("unable to build authentication middleware: %v", err)
+		return nil, nil, fmt.Errorf("unable to build authentication middleware: %w", err)
 	}
 
 	// if we want to support the previous API version, then include it in the
@@ -70,33 +66,36 @@ func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, registry xmetrics.Registry
 
 	router.Handle(urlPrefix+"/notify", auth.Then(sw)).Methods("POST")
 
-	return router, nil
+	return router, stopKeySets, nil
 }
 
 // authenticationMiddleware configures the authorization requirements for requests to reach the main handler
-func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetrics.Registry, tf *touchstone.Factory) (*alice.Chain, error) {
+func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetrics.Registry, tf *touchstone.Factory) (*alice.Chain, func(context.Context) error, error) {
 	if registry == nil {
-		return nil, errors.New("nil registry")
+		return nil, nil, errors.New("nil registry")
 	}
 
 	listener := authMetricListener{counter: registry.NewCounter("auth_validation")}
 
 	basicAllowed := make(map[string]string)
 	basicAuth := v.GetStringSlice("authHeader")
-	for _, a := range basicAuth {
+	for position, a := range basicAuth {
+		// entries are credentials, so they are identified by position, never by value
 		decoded, err := base64.StdEncoding.DecodeString(a)
 		if err != nil {
-			logger.Info("failed to decode auth header", zap.String("authHeader", a), zap.Error(err))
+			logger.Info("failed to decode auth header", zap.Int("position", position), zap.Error(err))
 			continue
 		}
 
 		i := bytes.IndexByte(decoded, ':')
-		logger.Debug("decoded string", zap.ByteString("string", decoded), zap.Int("i", i))
-		if i > 0 {
-			basicAllowed[string(decoded[:i])] = string(decoded[i+1:])
+		if i <= 0 {
+			logger.Info("ignoring auth header without a user name and password", zap.Int("position", position))
+			continue
 		}
+
+		basicAllowed[string(decoded[:i])] = string(decoded[i+1:])
 	}
-	logger.Debug("Created list of allowed basic auths", zap.Any("allowed", basicAllowed), zap.Any("config", basicAuth))
+	logger.Debug("Created list of allowed basic auths", zap.Int("count", len(basicAllowed)), zap.Int("configured", len(basicAuth)))
 
 	var jwtVal JWTValidator
 	// Get jwt configuration, including the configuration of the key providers
@@ -104,27 +103,7 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 
 	keys, err := newKeyProvider(jwtVal.Config, logger, tf)
 	if err != nil {
-		return &alice.Chain{}, fmt.Errorf("failed to create key provider: %w", err)
-	}
-
-	if len(keys.KeySets) > 0 {
-		for _, keySet := range keys.KeySets {
-			// context.Background() is for the unused `context.Context` argument in Start
-			if err := keySet.Start(context.Background()); err != nil {
-				return &alice.Chain{}, fmt.Errorf("failed to start key refresh: %w", err)
-			}
-		}
-
-		// Shutdown the refresh goroutines when SIGTERM
-		sigs := make(chan os.Signal, 1)
-		signal.Notify(sigs, syscall.SIGTERM)
-		go func() {
-			<-sigs
-			for _, keySet := range keys.KeySets {
-				// context.Background() is for the unused `context.Context` argument in Stop
-				keySet.Stop(context.Background())
-			}
-		}()
+		return &alice.Chain{}, nil, fmt.Errorf("failed to create key provider: %w", err)
 	}
 
 	parserOptions := []basculehttp.AuthorizationParserOption{}
@@ -147,7 +126,7 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 
 		parser, err := basculejwt.NewTokenParser(parseOptions...)
 		if err != nil {
-			return &alice.Chain{}, fmt.Errorf("failed to create jwt parser: %w", err)
+			return &alice.Chain{}, nil, fmt.Errorf("failed to create jwt parser: %w", err)
 		}
 
 		parserOptions = append(parserOptions, basculehttp.WithScheme(basculehttp.SchemeBearer, parser))
@@ -155,7 +134,7 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 
 	authorizationParser, err := basculehttp.NewAuthorizationParser(parserOptions...)
 	if err != nil {
-		return &alice.Chain{}, fmt.Errorf("failed to create authorization parser: %w", err)
+		return &alice.Chain{}, nil, fmt.Errorf("failed to create authorization parser: %w", err)
 	}
 
 	authenticator, err := basculehttp.NewAuthenticator(
@@ -165,7 +144,7 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 			bascule.ListenerFunc[bascule.AuthenticateEvent[*http.Request]](listener.OnAuthenticate))),
 	)
 	if err != nil {
-		return &alice.Chain{}, fmt.Errorf("failed to create authenticator: %w", err)
+		return &alice.Chain{}, nil, fmt.Errorf("failed to create authenticator: %w", err)
 	}
 
 	// only add capability check if the configuration is set
@@ -228,12 +207,12 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 
 	authChain, err := newChain("/"+apiBase+"/", false)
 	if err != nil {
-		return &alice.Chain{}, fmt.Errorf("failed to create authentication chain: %w", err)
+		return &alice.Chain{}, nil, fmt.Errorf("failed to create authentication chain: %w", err)
 	}
 
 	authChainLegacy, err := newChain("/api/"+prevAPIVersion+"/", true)
 	if err != nil {
-		return &alice.Chain{}, fmt.Errorf("failed to create legacy authentication chain: %w", err)
+		return &alice.Chain{}, nil, fmt.Errorf("failed to create legacy authentication chain: %w", err)
 	}
 
 	versionCompatibleAuth := alice.New(func(next http.Handler) http.Handler {
@@ -248,5 +227,10 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 			authChain.Then(next).ServeHTTP(r, req)
 		})
 	})
-	return &versionCompatibleAuth, nil
+	stopKeySets, err := startKeySets(keys.KeySets, jwtVal.Config.Client.StartupTimeout)
+	if err != nil {
+		return &alice.Chain{}, nil, fmt.Errorf("failed to start key refresh: %w", err)
+	}
+
+	return &versionCompatibleAuth, stopKeySets, nil
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -12,14 +13,19 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt"
 	"github.com/gorilla/mux"
 	metricdto "github.com/prometheus/client_model/go"
+	"github.com/rdkcentral/clortho"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/touchstone"
@@ -50,9 +56,11 @@ func TestNewPrimaryHandler(t *testing.T) {
 	require.NotNil(tf)
 
 	viper.Set("authHeader", expectedAuthHeader)
-	if _, err := NewPrimaryHandler(l, viper, r, tf, sw, mux.NewRouter(), true); err != nil {
+	_, stopKeySets, err := NewPrimaryHandler(l, viper, r, tf, sw, mux.NewRouter(), true)
+	if err != nil {
 		t.Fatalf("NewPrimaryHandler failed: %v", err)
 	}
+	require.NoError(stopKeySets(context.Background()))
 
 }
 
@@ -106,8 +114,13 @@ func authenticationTestRouter(t *testing.T, config *viper.Viper) (*mux.Router, x
 	_, prometheusRegistry, err := touchstone.New(metricConfig)
 	require.NoError(t, err)
 	factory := touchstone.NewFactory(metricConfig, sallust.Default(), prometheusRegistry)
-	chain, err := authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, factory)
+	chain, stopKeySets, err := authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, factory)
 	require.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		require.NoError(t, stopKeySets(ctx))
+	})
 	router := mux.NewRouter()
 	router.Handle("/api/{version:v3|v4}/notify", chain.ThenFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.WriteHeader(http.StatusNoContent)
@@ -277,18 +290,145 @@ func TestJWTRefreshSource(t *testing.T) {
 	signed, err := token.SignedString(key)
 	require.NoError(t, err)
 
-	// the keys are loaded in the background
-	require.Eventually(t, func() bool {
-		request := httptest.NewRequest(http.MethodPost, "/api/v4/notify", nil)
-		request.Header.Set("Authorization", "Bearer "+signed)
-		response := httptest.NewRecorder()
-		router.ServeHTTP(response, request)
-		return response.Code == http.StatusNoContent
-	}, 5*time.Second, 50*time.Millisecond)
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/notify", nil)
+	request.Header.Set("Authorization", "Bearer "+signed)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.Equal(t, http.StatusNoContent, response.Code)
 
 	var metric metricdto.Metric
 	require.NoError(t, registry.NewCounterVec("auth_validation").WithLabelValues("Accepted").Write(&metric))
 	require.GreaterOrEqual(t, metric.GetCounter().GetValue(), float64(1))
+}
+
+func TestKeySetStartupWaitsForInitialRefresh(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+
+	entered := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+			_, _ = w.Write([]byte(`{"keys":[]}`))
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		unblock()
+		server.Close()
+	}()
+
+	source, err := newKeyProvider(KeyConfig{
+		Client: KeyClientConfig{ClientTimeout: time.Second},
+		KeySets: []clortho.KeySetConfig{{
+			Sources: []clortho.RefreshSource{{URI: server.URL, RefreshInterval: time.Hour}},
+		}},
+	}, nil, nil)
+	require.NoError(t, err)
+
+	type startResult struct {
+		stop func(context.Context) error
+		err  error
+	}
+	started := make(chan startResult, 1)
+	go func() {
+		stop, err := startKeySets(source.KeySets, time.Second)
+		started <- startResult{stop: stop, err: err}
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		require.FailNow(t, "key-set source was not fetched")
+	}
+
+	select {
+	case result := <-started:
+		unblock()
+		if result.stop != nil {
+			_ = result.stop(context.Background())
+		}
+		require.FailNow(t, "startup returned before the initial key-set load completed")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	unblock()
+	select {
+	case result := <-started:
+		require.NoError(t, result.err)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		require.NoError(t, result.stop(ctx))
+	case <-time.After(time.Second):
+		require.FailNow(t, "startup did not complete after the key-set source responded")
+	}
+}
+
+func TestKeySetStartupTimeoutStopsRefresh(t *testing.T) {
+	requestCanceled := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+		close(requestCanceled)
+	}))
+	defer server.Close()
+
+	source, err := newKeyProvider(KeyConfig{
+		Client: KeyClientConfig{ClientTimeout: time.Second},
+		KeySets: []clortho.KeySetConfig{{
+			Sources: []clortho.RefreshSource{{URI: server.URL, RefreshInterval: time.Hour}},
+		}},
+	}, nil, nil)
+	require.NoError(t, err)
+
+	_, err = startKeySets(source.KeySets, 50*time.Millisecond)
+	require.Error(t, err)
+	select {
+	case <-requestCanceled:
+	case <-time.After(time.Second):
+		require.FailNow(t, "key-set fetch was not canceled after startup timed out")
+	}
+}
+
+func TestBasicCredentialsNotLogged(t *testing.T) {
+	const password = "s3cr3t-password"
+	valid := base64.StdEncoding.EncodeToString([]byte("client:" + password))
+	noPassword := base64.StdEncoding.EncodeToString([]byte("nocolon" + password))
+	malformed := "!!!" + password
+
+	config := viper.New()
+	config.Set("authHeader", []string{valid, malformed, noPassword})
+	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
+	require.NoError(t, err)
+
+	core, logs := observer.New(zap.DebugLevel)
+	_, stopKeySets, err := authenticationMiddleware(config, zap.New(core), registry, nil)
+	require.NoError(t, err)
+	require.NoError(t, stopKeySets(context.Background()))
+
+	// a bad entry is reported by its position in the list
+	// render each entry as the logger would, so that every kind of field,
+	// including raw bytes, is checked as the text it logs
+	encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+	var positions []int64
+	for _, entry := range logs.All() {
+		line, err := encoder.EncodeEntry(entry.Entry, entry.Context)
+		require.NoError(t, err)
+		for _, secret := range []string{password, valid, noPassword, malformed} {
+			require.NotContains(t, line.String(), secret)
+		}
+
+		for _, field := range entry.Context {
+			if field.Key == "position" {
+				positions = append(positions, field.Integer)
+			}
+		}
+	}
+	require.Equal(t, []int64{1, 2}, positions)
 }
 
 func TestInvalidKeyConfig(t *testing.T) {
@@ -296,7 +436,7 @@ func TestInvalidKeyConfig(t *testing.T) {
 	config.Set("jwtValidator.config.perKeys", []map[string]interface{}{{"template": "ftp://keys.example.com/{keyID}"}})
 	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
 	require.NoError(t, err)
-	_, err = authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, nil)
+	_, _, err = authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, nil)
 	require.Error(t, err)
 }
 

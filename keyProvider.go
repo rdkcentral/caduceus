@@ -32,6 +32,10 @@ const (
 	// defaultKeyDialerTimeout bounds connection establishment to a key server
 	// when the configuration gives no timeout.
 	defaultKeyDialerTimeout = 5 * time.Second
+
+	// defaultKeyStartupTimeout bounds how long the service waits for its key
+	// sets to load before it begins accepting requests.
+	defaultKeyStartupTimeout = 30 * time.Second
 )
 
 // KeyConfig is the jwtValidator.config section: the providers of JWT
@@ -62,6 +66,10 @@ type KeyClientConfig struct {
 
 	// NetDialerTimeout bounds connection establishment.  Defaults to 5s.
 	NetDialerTimeout time.Duration
+
+	// StartupTimeout bounds the wait for every key-set source to load once.
+	// Defaults to 30s.
+	StartupTimeout time.Duration
 }
 
 // keySource is what newKeyProvider makes from a KeyConfig.
@@ -202,6 +210,77 @@ func newKeyHTTPClient(cfg KeyClientConfig) *http.Client {
 			DialContext:     (&net.Dialer{Timeout: cfg.NetDialerTimeout}).DialContext,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 		},
+	}
+}
+
+// startKeySets starts each provider and waits until every source has completed
+// a successful initial load. The returned function stops all started providers.
+func startKeySets(keySets []*clortho.KeySetProvider, startupTimeout time.Duration) (func(context.Context) error, error) {
+	if len(keySets) == 0 {
+		return func(context.Context) error { return nil }, nil
+	}
+
+	if startupTimeout <= 0 {
+		startupTimeout = defaultKeyStartupTimeout
+	}
+
+	started := make([]*clortho.KeySetProvider, 0, len(keySets))
+	stop := func(ctx context.Context) error {
+		var errs []error
+		for i := len(started) - 1; i >= 0; i-- {
+			if err := started[i].Stop(ctx); err != nil {
+				errs = append(errs, fmt.Errorf("stop key set provider %d: %w", i, err))
+			}
+		}
+		return errors.Join(errs...)
+	}
+
+	for i, keySet := range keySets {
+		if err := keySet.Start(context.Background()); err != nil {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), startupTimeout)
+			stopErr := stop(cleanupCtx)
+			cancel()
+			if stopErr != nil {
+				return nil, errors.Join(fmt.Errorf("start key set provider %d: %w", i, err), stopErr)
+			}
+			return nil, fmt.Errorf("start key set provider %d: %w", i, err)
+		}
+		started = append(started, keySet)
+	}
+
+	readyCtx, cancel := context.WithTimeout(context.Background(), startupTimeout)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		ready := true
+		for _, keySet := range started {
+			for _, status := range keySet.Status() {
+				if status.LastRetrieved.IsZero() {
+					ready = false
+					break
+				}
+			}
+			if !ready {
+				break
+			}
+		}
+		if ready {
+			return stop, nil
+		}
+
+		select {
+		case <-readyCtx.Done():
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), startupTimeout)
+			stopErr := stop(cleanupCtx)
+			cleanupCancel()
+			if stopErr != nil {
+				return nil, errors.Join(fmt.Errorf("key sets were not ready before startup timeout: %w", readyCtx.Err()), stopErr)
+			}
+			return nil, fmt.Errorf("key sets were not ready before startup timeout: %w", readyCtx.Err())
+		case <-ticker.C:
+		}
 	}
 }
 
