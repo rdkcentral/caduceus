@@ -22,6 +22,7 @@ require (
 	github.com/rdkcentral/webpa-common/v2 v2.10.28
 	github.com/rdkcentral/wrp-go/v3 v3.7.6
 	github.com/satori/go.uuid v1.2.0
+	github.com/sethvargo/go-retry v0.7.0
 	github.com/spf13/cast v1.10.0
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
@@ -49,7 +50,6 @@ require (
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/go-zookeeper/zk v1.0.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/hashicorp/consul/api v1.35.1 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
@@ -79,7 +79,6 @@ require (
 	github.com/rdkcentral/wrp-go/v5 v5.4.9 // indirect
 	github.com/rdkcentral/wrphttp v0.4.5 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
-	github.com/segmentio/ksuid v1.0.4 // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/spf13/afero v1.15.0 // indirect

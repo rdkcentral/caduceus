@@ -4,130 +4,80 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/sethvargo/go-retry"
 	"go.uber.org/zap"
 )
 
 const defaultRetryInterval = time.Second
 
-// retryOptions configures retryTransactor.
-type retryOptions struct {
-	Logger   *zap.Logger
-	Retries  int
-	Interval time.Duration
-	// Sleep defaults to time.Sleep.
-	Sleep func(time.Duration)
-	// ShouldRetry decides whether a transport error is retried.
-	ShouldRetry func(error) bool
-	// ShouldRetryStatus decides whether a response status code is retried.
-	ShouldRetryStatus func(int) bool
-	// Counter is incremented once per retry.
-	Counter interface{ Add(float64) }
-	// UpdateRequest is invoked before each retry, e.g. to change the URL.
-	UpdateRequest func(*http.Request)
-}
+var errRetryStatus = errors.New("retryable response status")
 
-// retryTransactor wraps next so that failed transactions are retried
-// up to o.Retries times.
-func retryTransactor(o retryOptions, next func(*http.Request) (*http.Response, error)) func(*http.Request) (*http.Response, error) {
-	if o.Retries < 1 {
+// retryDoer wraps next so that a failed transaction is retried up to retries
+// times, waiting interval between attempts.  A transaction fails on a
+// temporary error or a retryable status code.  onRetry runs before each
+// retry, e.g. to change the request's URL.  The request body is replayed
+// through GetBody.
+func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry func(*http.Request), next func(*http.Request) (*http.Response, error)) func(*http.Request) (*http.Response, error) {
+	if retries < 1 {
 		return next
 	}
-	if o.Logger == nil {
-		o.Logger = zap.NewNop()
-	}
-	if o.ShouldRetry == nil {
-		o.ShouldRetry = func(error) bool { return false }
-	}
-	if o.ShouldRetryStatus == nil {
-		o.ShouldRetryStatus = func(int) bool { return false }
-	}
-	if o.UpdateRequest == nil {
-		o.UpdateRequest = func(*http.Request) {}
-	}
-	if o.Interval < 1 {
-		o.Interval = defaultRetryInterval
-	}
-	if o.Sleep == nil {
-		o.Sleep = time.Sleep
+	if interval < 1 {
+		interval = defaultRetryInterval
 	}
 
 	return func(request *http.Request) (*http.Response, error) {
-		if err := ensureRewindable(request); err != nil {
-			return nil, err
-		}
+		var (
+			response *http.Response
+			attempt  int
+		)
 
-		var statusCode int
-		response, err := next(request)
-		if response != nil {
-			statusCode = response.StatusCode
-		}
-
-		for r := 0; r < o.Retries && ((err != nil && o.ShouldRetry(err)) || o.ShouldRetryStatus(statusCode)); r++ {
-			if o.Counter != nil {
-				o.Counter.Add(1.0)
+		err := retry.Do(request.Context(), retry.WithMaxRetries(uint64(retries), retry.NewConstant(interval)), func(context.Context) error {
+			if attempt > 0 {
+				if response != nil && response.Body != nil {
+					io.Copy(io.Discard, response.Body)
+					response.Body.Close()
+				}
+				if request.GetBody != nil {
+					body, err := request.GetBody()
+					if err != nil {
+						return err
+					}
+					request.Body = body
+				}
+				onRetry(request)
+				logger.Debug("retrying HTTP transaction", zap.String("url", request.URL.String()), zap.Int("retry", attempt))
 			}
-			o.Sleep(o.Interval)
-			o.Logger.Debug("retrying HTTP transaction", zap.String("url", request.URL.String()), zap.Error(err), zap.Int("retry", r+1), zap.Int("statusCode", statusCode))
+			attempt++
 
-			if err := rewind(request); err != nil {
-				return nil, err
-			}
-
-			o.UpdateRequest(request)
+			var err error
 			response, err = next(request)
-			statusCode = 0
-			if response != nil {
-				statusCode = response.StatusCode
+			switch {
+			case err != nil && shouldRetry(err):
+				return retry.RetryableError(err)
+			case err == nil && retryCodes(response.StatusCode):
+				return retry.RetryableError(fmt.Errorf("%w: %d", errRetryStatus, response.StatusCode))
 			}
-		}
+			return err
+		})
 
+		// running out of retries on a status code is not an error, the
+		// last response is returned for the caller to examine
+		if errors.Is(err, errRetryStatus) {
+			err = nil
+		}
 		if err != nil {
-			o.Logger.Error("All HTTP transaction retries failed", zap.String("url", request.URL.String()), zap.Error(err), zap.Int("retries", o.Retries))
+			logger.Error("All HTTP transaction retries failed", zap.String("url", request.URL.String()), zap.Error(err), zap.Int("retries", retries))
 		}
 
 		return response, err
 	}
-}
-
-// ensureRewindable buffers the request body if it can't already be replayed.
-func ensureRewindable(r *http.Request) error {
-	if r.GetBody != nil || r.Body == nil {
-		return nil
-	}
-
-	b, err := io.ReadAll(r.Body)
-	r.Body.Close()
-	if err != nil {
-		return err
-	}
-
-	r.Body = io.NopCloser(bytes.NewReader(b))
-	r.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(b)), nil
-	}
-	return nil
-}
-
-func rewind(r *http.Request) error {
-	if r.GetBody != nil {
-		b, err := r.GetBody()
-		if err != nil {
-			return err
-		}
-		r.Body = b
-		return nil
-	}
-	if r.Body == nil {
-		return nil
-	}
-	return errors.New("that request is not rewindable")
 }
 
 // shouldRetry retries temporary errors, except context deadline expirations.
@@ -136,10 +86,7 @@ func shouldRetry(err error) bool {
 		return false
 	}
 	var te interface{ Temporary() bool }
-	if errors.As(err, &te) {
-		return te.Temporary()
-	}
-	return false
+	return errors.As(err, &te) && te.Temporary()
 }
 
 // retryCodes reports the response statuses that are retried.

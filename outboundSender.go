@@ -24,7 +24,6 @@ import (
 
 	"go.uber.org/zap"
 
-	gokitprometheus "github.com/go-kit/kit/metrics/prometheus"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/rdkcentral/wrp-go/v3"
@@ -579,18 +578,11 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	// since eventType is only used to enrich metrics and logging, remove invalid UTF-8 characters from the URL
 	eventType := strings.ToValidUTF8(msg.FindEventStringSubMatch(), "")
 
-	retryOptions := retryOptions{
-		Logger:   obs.logger,
-		Retries:  obs.deliveryRetries,
-		Interval: obs.deliveryInterval,
-		Counter:  gokitprometheus.NewCounter(obs.metrics.deliveryRetryCounter.MustCurryWith(prometheus.Labels{urlLabel: obs.id, eventLabel: eventType})),
-		// Always retry on failures up to the max count.
-		ShouldRetry:       shouldRetry,
-		ShouldRetryStatus: retryCodes,
-	}
+	retryCounter := obs.metrics.deliveryRetryCounter.With(prometheus.Labels{urlLabel: obs.id, eventLabel: eventType})
 
 	// update subsequent requests with the next url in the list upon failure
-	retryOptions.UpdateRequest = func(request *http.Request) {
+	updateRequest := func(request *http.Request) {
+		retryCounter.Add(1.0)
 		urls = urls.Next()
 		tmp, err := url.Parse(urls.Value.(string))
 		if err != nil {
@@ -604,7 +596,7 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	// Send it
 	obs.logger.Debug("attempting to send event", zap.String("event.source", msg.Source), zap.String("event.destination", msg.Destination))
 
-	retryer := retryTransactor(retryOptions, obs.sender.Do)
+	retryer := retryDoer(obs.logger, obs.deliveryRetries, obs.deliveryInterval, updateRequest, obs.sender.Do)
 	client := obs.clientMiddleware(doerFunc(retryer))
 	resp, err := client.Do(req)
 
