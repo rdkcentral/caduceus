@@ -83,20 +83,23 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 
 	basicAllowed := make(map[string]string)
 	basicAuth := v.GetStringSlice("authHeader")
-	for _, a := range basicAuth {
+	for position, a := range basicAuth {
+		// entries are credentials, so they are identified by position, never by value
 		decoded, err := base64.StdEncoding.DecodeString(a)
 		if err != nil {
-			logger.Info("failed to decode auth header", zap.String("authHeader", a), zap.Error(err))
+			logger.Info("failed to decode auth header", zap.Int("position", position), zap.Error(err))
 			continue
 		}
 
 		i := bytes.IndexByte(decoded, ':')
-		logger.Debug("decoded string", zap.ByteString("string", decoded), zap.Int("i", i))
-		if i > 0 {
-			basicAllowed[string(decoded[:i])] = string(decoded[i+1:])
+		if i <= 0 {
+			logger.Info("ignoring auth header without a user name and password", zap.Int("position", position))
+			continue
 		}
+
+		basicAllowed[string(decoded[:i])] = string(decoded[i+1:])
 	}
-	logger.Debug("Created list of allowed basic auths", zap.Any("allowed", basicAllowed), zap.Any("config", basicAuth))
+	logger.Debug("Created list of allowed basic auths", zap.Int("count", len(basicAllowed)), zap.Int("configured", len(basicAuth)))
 
 	var jwtVal JWTValidator
 	// Get jwt configuration, including the configuration of the key providers

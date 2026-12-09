@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,8 @@ import (
 	metricdto "github.com/prometheus/client_model/go"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/touchstone"
@@ -289,6 +292,41 @@ func TestJWTRefreshSource(t *testing.T) {
 	var metric metricdto.Metric
 	require.NoError(t, registry.NewCounterVec("auth_validation").WithLabelValues("Accepted").Write(&metric))
 	require.GreaterOrEqual(t, metric.GetCounter().GetValue(), float64(1))
+}
+
+func TestBasicCredentialsNotLogged(t *testing.T) {
+	const password = "s3cr3t-password"
+	valid := base64.StdEncoding.EncodeToString([]byte("client:" + password))
+	noPassword := base64.StdEncoding.EncodeToString([]byte("nocolon" + password))
+	malformed := "!!!" + password
+
+	config := viper.New()
+	config.Set("authHeader", []string{valid, malformed, noPassword})
+	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
+	require.NoError(t, err)
+
+	core, logs := observer.New(zap.DebugLevel)
+	_, err = authenticationMiddleware(config, zap.New(core), registry, nil)
+	require.NoError(t, err)
+
+	// a bad entry is reported by its position in the list
+	var positions []int64
+	for _, entry := range logs.All() {
+		for _, secret := range []string{password, valid, noPassword, malformed} {
+			require.NotContains(t, entry.Message, secret)
+			for _, field := range entry.Context {
+				require.NotContains(t, field.String, secret)
+				require.NotContains(t, fmt.Sprint(field.Interface), secret)
+			}
+		}
+
+		for _, field := range entry.Context {
+			if field.Key == "position" {
+				positions = append(positions, field.Integer)
+			}
+		}
+	}
+	require.Equal(t, []int64{1, 2}, positions)
 }
 
 func TestInvalidKeyConfig(t *testing.T) {
