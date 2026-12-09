@@ -124,6 +124,10 @@ type RemoteBearerTokenAcquirer struct {
 
 // NewRemoteBearerTokenAcquirer returns a RemoteBearerTokenAcquirer for options.
 func NewRemoteBearerTokenAcquirer(options RemoteBearerTokenAcquirerOptions) (*RemoteBearerTokenAcquirer, error) {
+	if options.Buffer < 0 {
+		return nil, errors.New("bearer token buffer must not be negative")
+	}
+
 	if options.GetToken == nil {
 		options.GetToken = defaultTokenParser
 	}

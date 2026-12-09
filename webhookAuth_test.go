@@ -124,6 +124,13 @@ func TestArgusAcquirerSelection(t *testing.T) {
 		_, err = argusAuthDecorator("other", ArgusAuth{JWT: jwtOptionsFor("http://auth.example.com")})
 		assert.Error(t, err)
 	})
+
+	t.Run("negative buffer", func(t *testing.T) {
+		options := jwtOptionsFor("http://auth.example.com")
+		options.Buffer = -time.Minute
+		_, err := argusAcquirer("", ArgusAuth{JWT: options})
+		assert.Error(t, err)
+	})
 }
 
 func decorate(t *testing.T, parserType string, auth ArgusAuth) (*http.Request, error) {
