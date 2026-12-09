@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 
@@ -31,7 +32,6 @@ import (
 	"github.com/rdkcentral/webpa-common/v2/adapter"
 
 	// nolint:staticcheck
-	"github.com/rdkcentral/webpa-common/v2/concurrent"
 	// nolint:staticcheck
 	"github.com/rdkcentral/webpa-common/v2/server"
 	"github.com/rdkcentral/webpa-common/v2/service/servicecfg"
@@ -220,7 +220,9 @@ func caduceus(arguments []string) int {
 
 	_, runnable, done := webPA.Prepare(logger, nil, metricsRegistry, primaryHandler)
 
-	waitGroup, shutdown, err := concurrent.Execute(runnable)
+	waitGroup := &sync.WaitGroup{}
+	shutdown := make(chan struct{})
+	err = runnable.Run(waitGroup, shutdown)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Unable to start device manager: %s\n", err)
 		return 1

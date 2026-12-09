@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
-	"github.com/rdkcentral/webpa-common/v2/adapter"
+	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/wrp-go/v3"
 )
 
@@ -89,7 +89,7 @@ func TestServerHandler(t *testing.T) {
 	for _, tc := range tcs {
 		assert := assert.New(t)
 
-		logger := adapter.DefaultLogger().Logger
+		logger := sallust.Default()
 		fakeHandler := new(mockHandler)
 		if !tc.throwStatusBadRequest {
 			fakeHandler.On("HandleRequest", mock.AnythingOfType("int"),
@@ -148,7 +148,7 @@ func TestServerHandlerFixWrp(t *testing.T) {
 
 	assert := assert.New(t)
 
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 	fakeHandler := new(mockHandler)
 	fakeHandler.On("HandleRequest", mock.AnythingOfType("int"),
 		mock.AnythingOfType("*wrp.Message")).Return().Once()
@@ -211,7 +211,7 @@ func TestServerHandlerFull(t *testing.T) {
 
 	assert := assert.New(t)
 
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 	fakeHandler := new(mockHandler)
 	fakeHandler.On("HandleRequest", mock.AnythingOfType("int"),
 		mock.AnythingOfType("*wrp.Message")).WaitUntil(time.After(time.Second)).Times(2)
@@ -266,7 +266,7 @@ func TestServerEmptyPayload(t *testing.T) {
 	req := httptest.NewRequest("POST", "localhost:8080", r)
 	req.Header.Set("Content-Type", wrp.MimeTypeMsgpack)
 
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 	fakeHandler := new(mockHandler)
 	fakeHandler.On("HandleRequest", mock.AnythingOfType("int"),
 		mock.AnythingOfType("*wrp.Message")).WaitUntil(time.After(time.Second)).Times(2)
@@ -323,7 +323,7 @@ func TestServerUnableToReadBody(t *testing.T) {
 	req := httptest.NewRequest("POST", "localhost:8080", r)
 	req.Header.Set("Content-Type", wrp.MimeTypeMsgpack)
 
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 	fakeHandler := new(mockHandler)
 	fakeHandler.On("HandleRequest", mock.AnythingOfType("int"),
 		mock.AnythingOfType("*wrp.Message")).WaitUntil(time.After(time.Second)).Once()
@@ -379,7 +379,7 @@ func TestServerInvalidBody(t *testing.T) {
 	req := httptest.NewRequest("POST", "localhost:8080", r)
 	req.Header.Set("Content-Type", wrp.MimeTypeMsgpack)
 
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 	fakeHandler := new(mockHandler)
 	fakeHandler.On("HandleRequest", mock.AnythingOfType("int"),
 		mock.AnythingOfType("*wrp.Message")).WaitUntil(time.After(time.Second)).Once()
@@ -432,7 +432,7 @@ func TestHandlerUnsupportedMediaType(t *testing.T) {
 
 	assert := assert.New(t)
 
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 	fakeHandler := new(mockHandler)
 
 	fakeQueueDepth := new(mockGauge)

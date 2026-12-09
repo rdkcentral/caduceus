@@ -29,7 +29,6 @@ import (
 
 	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/touchstone"
-	"github.com/rdkcentral/webpa-common/v2/adapter"
 
 	// nolint:staticcheck
 	"github.com/rdkcentral/webpa-common/v2/xmetrics"
@@ -37,7 +36,7 @@ import (
 
 func TestNewPrimaryHandler(t *testing.T) {
 	var (
-		l                  = adapter.DefaultLogger().Logger
+		l                  = sallust.Default()
 		viper              = viper.New()
 		sw                 = &ServerHandler{}
 		expectedAuthHeader = []string{"Basic xxxxxxx"}
@@ -114,7 +113,7 @@ func authenticationTestRouter(t *testing.T, config *viper.Viper) (*mux.Router, x
 	_, prometheusRegistry, err := touchstone.New(metricConfig)
 	require.NoError(t, err)
 	factory := touchstone.NewFactory(metricConfig, sallust.Default(), prometheusRegistry)
-	chain, stopKeySets, err := authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, factory)
+	chain, stopKeySets, err := authenticationMiddleware(config, sallust.Default(), registry, factory)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -436,7 +435,7 @@ func TestInvalidKeyConfig(t *testing.T) {
 	config.Set("jwtValidator.config.perKeys", []map[string]interface{}{{"template": "ftp://keys.example.com/{keyID}"}})
 	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
 	require.NoError(t, err)
-	_, _, err = authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, nil)
+	_, _, err = authenticationMiddleware(config, sallust.Default(), registry, nil)
 	require.Error(t, err)
 }
 
