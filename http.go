@@ -15,8 +15,8 @@ import (
 	uuid "github.com/satori/go.uuid"
 
 	"github.com/rdkcentral/sallust"
+	"github.com/rdkcentral/webpa-common/v2/adapter"
 	"github.com/rdkcentral/wrp-go/v3"
-	"github.com/xmidt-org/webpa-common/v2/adapter"
 )
 
 // Below is the struct that will implement our ServeHTTP method

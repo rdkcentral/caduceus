@@ -262,8 +262,8 @@ zap:
 # (Optional)
 jwtValidator:
   Config:
-    Resolve:
-      Template: (( grab $THEMIS_ENDPOINT || "http://themis:6500/keys/{keyID}" ))
+    PerKeys:
+      - Template: (( grab $THEMIS_ENDPOINT || "http://themis:6500/keys/{keyID}" ))
 
 # authHeader provides the list of basic auth headers that caduceus will accept
 # as authorization
@@ -286,11 +286,12 @@ authToken: (( grab $AUTH_TOKEN || "dXNlcjpwYXNz" ))
 #
 # {prefix}{endpoint}:{method}
 #
-# The prefix can be a regular expression.  If it's empty, no capability check
-# is done.  The endpoint is a regular expression that should match the endpoint
-# the request was sent to. The method is usually the method of the request, such as
-# GET.  The accept all method is a catchall string that indicates the capability
-# is approved for all methods.
+# The prefix is a regular expression anchored at the start of the capability.
+# If it's empty, every capability is considered.  The endpoint is a regular
+# expression that should match the beginning of the path the request was sent
+# to, without the /api/{version} part.  The method is usually the method of the
+# request, such as GET.  The accept all method is a catchall string that
+# indicates the capability is approved for all methods; it defaults to "all".
 # (Optional)
 # capabilityCheck:
 #   # type provides the mode for capability checking.
@@ -314,7 +315,8 @@ authToken: (( grab $AUTH_TOKEN || "dXNlcjpwYXNz" ))
 webhook:
   # JWTParserType establishes which parser type will be used by the JWT token
   # acquirer used by Argus. Options include 'simple' and 'raw'.
-  # Simple: parser assumes token payloads have the following structure: https://github.com/xmidt-org/bascule/blob/c011b128d6b95fa8358228535c63d1945347adaa/acquire/bearer.go#L77
+  # Simple: parser assumes the token endpoint answers with a JSON object of the
+  # form {"serviceAccessToken": "<token>", "expires_in": <seconds>}.
   # Raw: parser assumes all of the token payload == JWT token
   # (Optional). Defaults to 'simple'.
   JWTParserType: (( grab $WEBHOOK_JWT_PARSER_TYPE || "raw" ))

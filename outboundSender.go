@@ -26,12 +26,13 @@ import (
 
 	gokitprometheus "github.com/go-kit/kit/metrics/prometheus"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/xmidt-org/webpa-common/v2/device"
+	"github.com/rdkcentral/webpa-common/v2/device"
 
+	// nolint:staticcheck
+	"github.com/rdkcentral/webpa-common/v2/semaphore"
+	"github.com/rdkcentral/webpa-common/v2/xhttp"
 	"github.com/rdkcentral/wrp-go/v3"
 	"github.com/rdkcentral/wrp-go/v3/wrphttp"
-	"github.com/xmidt-org/webpa-common/v2/semaphore"
-	"github.com/xmidt-org/webpa-common/v2/xhttp"
 )
 
 const cutOffReason = "cut_off"

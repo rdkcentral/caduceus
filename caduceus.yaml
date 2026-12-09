@@ -255,20 +255,36 @@ zap:
 # used as authorization.
 # (Optional)
 jwtValidator:
+  # acceptableSkew is how far the exp, nbf and iat claims of a JWT may be off,
+  # to allow for clock differences between caduceus and the token's issuer.
+  # (Optional) Defaults to 0.
+  AcceptableSkew: 0s
   Config:
-    Resolve:
-      # Template is a URI template used to fetch keys.  This template may
-      # use a single parameter named keyID, e.g. http://keys.com/{keyID}.
+    # Client configures the HTTP client used to fetch keys.  Keys are only
+    # fetched from the configured URIs; redirects are not followed.
+    # (Optional)
+    Client:
+      # ClientTimeout bounds a whole exchange with a key server.  Defaults to 30s.
+      ClientTimeout: 30s
+      # NetDialerTimeout bounds connection establishment.  Defaults to 5s.
+      NetDialerTimeout: 5s
+    # PerKeys fetch a single key when a token names one that isn't held.
+    PerKeys:
+      # Template is the URL a key is fetched from, with {keyID} where the key
+      # ID goes.  It must be an http or https URL.
       # This field is required and has no default.
-      Template: "http://localhost/{keyID}"
-    Refresh:
-      Sources:
-        # URI is the location where keys are served.  By default, clortho supports
-        # file://, http://, and https:// URIs, as well as standard file system paths
-        # such as /etc/foo/bar.jwk.
-        #
-        # This field is required and has no default.
-        - URI: "http://localhost"
+      - Template: "http://localhost/{keyID}"
+    # KeySets fetch keys on a schedule, ahead of any token.  Keys from a key
+    # set are looked up before keys are fetched on demand.
+    KeySets:
+      - Sources:
+          # URI is the location where keys are served.  It can be a file path,
+          # or a file, http or https URI.  Every key must have a kid.
+          # This field is required and has no default.
+          - URI: "http://localhost"
+            # RefreshInterval is the time between refreshes when the source
+            # gives no hint.  Defaults to 24h.
+            RefreshInterval: 24h
 
 # authHeader provides the list of basic auth headers that caduceus will accept
 # as authorization
@@ -287,11 +303,12 @@ authHeader: ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=", "dXNlcjpwYXNz"]
 #
 # {prefix}{endpoint}:{method}
 #
-# The prefix can be a regular expression.  If it's empty, no capability check
-# is done.  The endpoint is a regular expression that should match the endpoint
-# the request was sent to. The method is usually the method of the request, such as
-# GET.  The accept all method is a catchall string that indicates the capability
-# is approved for all methods.
+# The prefix is a regular expression anchored at the start of the capability.
+# If it's empty, every capability is considered.  The endpoint is a regular
+# expression that should match the beginning of the path the request was sent
+# to, without the /api/{version} part.  The method is usually the method of the
+# request, such as GET.  The accept all method is a catchall string that
+# indicates the capability is approved for all methods; it defaults to "all".
 # (Optional)
 # capabilityCheck:
 #   # type provides the mode for capability checking.
@@ -316,8 +333,8 @@ authHeader: ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=", "dXNlcjpwYXNz"]
 webhook:
   # JWTParserType establishes which parser type will be used by the JWT token
   # acquirer used by Argus. Options include 'simple' and 'raw'.
-  # Simple: parser assumes token payloads have the following structure:
-  # https://github.com/xmidt-org/bascule/blob/c011b128d6b95fa8358228535c63d1945347adaa/acquire/bearer.go#L77
+  # Simple: parser assumes the token endpoint answers with a JSON object of the
+  # form {"serviceAccessToken": "<token>", "expires_in": <seconds>}.
   # Raw: parser assumes all of the token payload == JWT token
   # (Optional). Defaults to 'simple'.
   JWTParserType: "raw"

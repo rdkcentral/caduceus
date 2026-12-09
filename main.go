@@ -24,17 +24,17 @@ import (
 	"github.com/rdkcentral/candlelight"
 	"github.com/rdkcentral/httpaux/recovery"
 	"github.com/rdkcentral/sallust"
+	"github.com/rdkcentral/touchstone"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
-	"github.com/xmidt-org/touchstone"
 
-	"github.com/xmidt-org/webpa-common/v2/adapter"
+	"github.com/rdkcentral/webpa-common/v2/adapter"
 
 	// nolint:staticcheck
-	"github.com/xmidt-org/webpa-common/v2/concurrent"
+	"github.com/rdkcentral/webpa-common/v2/concurrent"
 	// nolint:staticcheck
-	"github.com/xmidt-org/webpa-common/v2/server"
-	"github.com/xmidt-org/webpa-common/v2/service/servicecfg"
+	"github.com/rdkcentral/webpa-common/v2/server"
+	"github.com/rdkcentral/webpa-common/v2/service/servicecfg"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gorilla/mux/otelmux"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )

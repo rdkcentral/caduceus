@@ -14,7 +14,6 @@ import (
 	"github.com/rdkcentral/ancla/auth"
 	"github.com/rdkcentral/ancla/chrysom"
 	"github.com/spf13/cast"
-	"github.com/xmidt-org/bascule/acquire"
 	"go.uber.org/zap"
 )
 
@@ -41,7 +40,7 @@ type ArgusClientConfig struct {
 }
 
 type ArgusAuth struct {
-	JWT   acquire.RemoteBearerTokenAcquirerOptions
+	JWT   RemoteBearerTokenAcquirerOptions
 	Basic string
 }
 
@@ -134,11 +133,11 @@ func argusAuthDecorator(parserType string, a ArgusAuth) (auth.Decorator, error) 
 	}
 
 	return auth.DecoratorFunc(func(_ context.Context, r *http.Request) error {
-		return acquire.AddAuth(r, acquirer)
+		return addAuth(r, acquirer)
 	}), nil
 }
 
-func argusAcquirer(parserType string, a ArgusAuth) (acquire.Acquirer, error) {
+func argusAcquirer(parserType string, a ArgusAuth) (Acquirer, error) {
 	if len(a.JWT.AuthURL) > 0 && a.JWT.Buffer != 0 && a.JWT.Timeout != 0 {
 		parser, err := newJWTAcquireParser(parserType)
 		if err != nil {
@@ -146,14 +145,14 @@ func argusAcquirer(parserType string, a ArgusAuth) (acquire.Acquirer, error) {
 		}
 		opts := a.JWT
 		opts.GetToken, opts.GetExpiration = parser.token, parser.expiration
-		return acquire.NewRemoteBearerTokenAcquirer(opts)
+		return NewRemoteBearerTokenAcquirer(opts)
 	}
 
 	if len(a.Basic) > 0 {
-		return acquire.NewFixedAuthAcquirer(a.Basic)
+		return NewFixedAuthAcquirer(a.Basic)
 	}
 
-	return &acquire.DefaultAcquirer{}, nil
+	return &DefaultAcquirer{}, nil
 }
 
 const (
@@ -164,8 +163,8 @@ const (
 var errMissingExpClaim = errors.New("missing exp claim in jwt")
 
 type jwtAcquireParser struct {
-	token      acquire.TokenParser
-	expiration acquire.ParseExpiration
+	token      TokenParser
+	expiration ParseExpiration
 }
 
 // newJWTAcquireParser returns nil functions for 'simple' so the acquirer uses its defaults.
