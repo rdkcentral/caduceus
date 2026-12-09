@@ -15,7 +15,6 @@ import (
 	uuid "github.com/satori/go.uuid"
 
 	"github.com/rdkcentral/sallust"
-	"github.com/rdkcentral/webpa-common/v2/adapter"
 	"github.com/rdkcentral/wrp-go/v3"
 )
 
@@ -37,7 +36,7 @@ func (sh *ServerHandler) ServeHTTP(response http.ResponseWriter, request *http.R
 	}(sh.now())
 
 	logger := sallust.Get(request.Context())
-	if logger == adapter.DefaultLogger().Logger {
+	if logger == sallust.Default() {
 		logger = sh.Logger
 	}
 
