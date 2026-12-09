@@ -184,6 +184,11 @@ func caduceus(arguments []string) int {
 		fmt.Fprintf(os.Stderr, "Webhook service start listener error: %v\n", err)
 		return 1
 	}
+	defer func() {
+		if err := stopWatches(); err != nil {
+			logger.Error("failed to stop webhook listener", zap.Error(err))
+		}
+	}()
 
 	logger.Info("Webhook service enabled")
 	rootRouter := mux.NewRouter()
@@ -200,11 +205,18 @@ func caduceus(arguments []string) int {
 	}
 	rootRouter.Use(otelmux.Middleware("primary", otelMuxOptions...), candlelight.EchoFirstTraceNodeInfo(tracing, false))
 
-	primaryHandler, err := NewPrimaryHandler(logger, v, metricsRegistry, tf, serverWrapper, rootRouter, v.GetBool("previousVersionSupport"))
+	primaryHandler, stopKeySets, err := NewPrimaryHandler(logger, v, metricsRegistry, tf, serverWrapper, rootRouter, v.GetBool("previousVersionSupport"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Handler creation error: %v\n", err)
 		return 1
 	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), defaultKeyClientTimeout)
+		defer cancel()
+		if err := stopKeySets(ctx); err != nil {
+			logger.Error("failed to stop key refresh", zap.Error(err))
+		}
+	}()
 
 	_, runnable, done := webPA.Prepare(logger, nil, metricsRegistry, primaryHandler)
 
@@ -254,7 +266,6 @@ func caduceus(arguments []string) int {
 
 	// shutdown the sender wrapper gently so that all queued messages get serviced
 	caduceusSenderWrapper.Shutdown(true)
-	stopWatches()
 	return 0
 }
 

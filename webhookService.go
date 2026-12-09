@@ -76,7 +76,7 @@ func startWebhookListener(
 	getLogger func(context.Context) *zap.Logger,
 	setLogger func(context.Context, *zap.Logger) context.Context,
 	watchers ...WebhookWatcher,
-) (func(), error) {
+) (func() error, error) {
 	if cfg.BasicClientConfig.Address == "" {
 		return nil, errEmptyArgusAddress
 	}
@@ -123,7 +123,7 @@ func startWebhookListener(
 		return nil, err
 	}
 
-	return func() { listener.Stop(context.Background()) }, nil
+	return func() error { return listener.Stop(context.Background()) }, nil
 }
 
 func argusAuthDecorator(parserType string, a ArgusAuth) (auth.Decorator, error) {
@@ -138,7 +138,17 @@ func argusAuthDecorator(parserType string, a ArgusAuth) (auth.Decorator, error) 
 }
 
 func argusAcquirer(parserType string, a ArgusAuth) (Acquirer, error) {
-	if len(a.JWT.AuthURL) > 0 && a.JWT.Buffer != 0 && a.JWT.Timeout != 0 {
+	if remoteBearerTokenConfigured(a.JWT) {
+		if a.JWT.AuthURL == "" {
+			return nil, errors.New("bearer token auth URL is required")
+		}
+		if a.JWT.Timeout <= 0 {
+			return nil, errors.New("bearer token timeout must be positive")
+		}
+		if a.JWT.Buffer <= 0 {
+			return nil, errors.New("bearer token buffer must be positive")
+		}
+
 		parser, err := newJWTAcquireParser(parserType)
 		if err != nil {
 			return nil, err
@@ -153,6 +163,15 @@ func argusAcquirer(parserType string, a ArgusAuth) (Acquirer, error) {
 	}
 
 	return &DefaultAcquirer{}, nil
+}
+
+func remoteBearerTokenConfigured(options RemoteBearerTokenAcquirerOptions) bool {
+	return options.AuthURL != "" ||
+		options.Timeout != 0 ||
+		options.Buffer != 0 ||
+		len(options.RequestHeaders) > 0 ||
+		options.GetToken != nil ||
+		options.GetExpiration != nil
 }
 
 const (

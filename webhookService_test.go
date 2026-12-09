@@ -79,7 +79,7 @@ func TestStartWebhookListenerMixedFormats(t *testing.T) {
 		watcher,
 	)
 	require.NoError(t, err)
-	t.Cleanup(stop)
+	t.Cleanup(func() { require.NoError(t, stop()) })
 
 	require.Eventually(t, func() bool { return len(watcher.last()) == 2 }, 5*time.Second, 10*time.Millisecond)
 

@@ -108,14 +108,20 @@ func TestArgusAcquirerSelection(t *testing.T) {
 		assert.IsType(t, &RemoteBearerTokenAcquirer{}, a)
 	})
 
-	// Missing buffer or timeout means JWT is not configured, as with ancla 0.3.x.
-	t.Run("incomplete jwt falls back to basic", func(t *testing.T) {
+	t.Run("incomplete jwt configuration errors instead of falling back", func(t *testing.T) {
 		a, err := argusAcquirer("", ArgusAuth{
 			JWT:   RemoteBearerTokenAcquirerOptions{AuthURL: "http://auth.example.com"},
 			Basic: "Basic x",
 		})
-		require.NoError(t, err)
-		assert.IsType(t, &FixedValueAcquirer{}, a)
+		require.Error(t, err)
+		assert.Nil(t, a)
+	})
+
+	t.Run("zero buffer is invalid", func(t *testing.T) {
+		options := jwtOptionsFor("http://auth.example.com")
+		options.Buffer = 0
+		_, err := argusAcquirer("", ArgusAuth{JWT: options})
+		assert.Error(t, err)
 	})
 
 	t.Run("bad parser type", func(t *testing.T) {
@@ -128,6 +134,20 @@ func TestArgusAcquirerSelection(t *testing.T) {
 	t.Run("negative buffer", func(t *testing.T) {
 		options := jwtOptionsFor("http://auth.example.com")
 		options.Buffer = -time.Minute
+		_, err := argusAcquirer("", ArgusAuth{JWT: options})
+		assert.Error(t, err)
+	})
+
+	t.Run("missing timeout", func(t *testing.T) {
+		_, err := argusAcquirer("", ArgusAuth{JWT: RemoteBearerTokenAcquirerOptions{
+			AuthURL: "http://auth.example.com",
+			Buffer:  time.Minute,
+		}})
+		assert.Error(t, err)
+	})
+
+	t.Run("invalid auth URL", func(t *testing.T) {
+		options := jwtOptionsFor("ftp://auth.example.com")
 		_, err := argusAcquirer("", ArgusAuth{JWT: options})
 		assert.Error(t, err)
 	})
@@ -190,6 +210,28 @@ func TestArgusAuthDecorator(t *testing.T) {
 
 		_, err := decorate(t, "raw", ArgusAuth{JWT: jwtOptionsFor(server.URL)})
 		assert.Error(t, err)
+	})
+
+	t.Run("token endpoint redirects are not followed", func(t *testing.T) {
+		var targetRequests atomic.Int32
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			targetRequests.Add(1)
+			w.Write([]byte(`{"serviceAccessToken":"abc","expires_in":3600}`))
+		}))
+		defer target.Close()
+
+		redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL, http.StatusFound)
+		}))
+		defer redirect.Close()
+
+		options := jwtOptionsFor(redirect.URL)
+		options.RequestHeaders = map[string]string{"X-API-Key": "sensitive"}
+		acquirer, err := NewRemoteBearerTokenAcquirer(options)
+		require.NoError(t, err)
+		_, err = acquirer.Acquire()
+		require.Error(t, err)
+		assert.Zero(t, targetRequests.Load())
 	})
 
 	t.Run("token is cached until near expiry", func(t *testing.T) {

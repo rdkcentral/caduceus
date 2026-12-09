@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -124,8 +125,17 @@ type RemoteBearerTokenAcquirer struct {
 
 // NewRemoteBearerTokenAcquirer returns a RemoteBearerTokenAcquirer for options.
 func NewRemoteBearerTokenAcquirer(options RemoteBearerTokenAcquirerOptions) (*RemoteBearerTokenAcquirer, error) {
-	if options.Buffer < 0 {
-		return nil, errors.New("bearer token buffer must not be negative")
+	if options.Timeout <= 0 {
+		return nil, errors.New("bearer token timeout must be positive")
+	}
+
+	if options.Buffer <= 0 {
+		return nil, errors.New("bearer token buffer must be positive")
+	}
+
+	u, err := url.Parse(options.AuthURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("bearer token auth URL must be an absolute http or https URL")
 	}
 
 	if options.GetToken == nil {
@@ -139,7 +149,12 @@ func NewRemoteBearerTokenAcquirer(options RemoteBearerTokenAcquirerOptions) (*Re
 	return &RemoteBearerTokenAcquirer{
 		options:             options,
 		authValueExpiration: time.Now(),
-		httpClient:          &http.Client{Timeout: options.Timeout},
+		httpClient: &http.Client{
+			Timeout: options.Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}, nil
 }
 
