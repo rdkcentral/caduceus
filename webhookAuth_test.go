@@ -7,13 +7,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/xmidt-org/bascule/acquire"
 )
 
 func signedJWT(t *testing.T, claims jwt.MapClaims) string {
@@ -78,43 +78,43 @@ func TestRawTokenExpirationParser(t *testing.T) {
 	})
 }
 
-func jwtOptionsFor(url string) acquire.RemoteBearerTokenAcquirerOptions {
-	return acquire.RemoteBearerTokenAcquirerOptions{AuthURL: url, Buffer: time.Minute, Timeout: 5 * time.Second}
+func jwtOptionsFor(url string) RemoteBearerTokenAcquirerOptions {
+	return RemoteBearerTokenAcquirerOptions{AuthURL: url, Buffer: time.Minute, Timeout: 5 * time.Second}
 }
 
 func TestArgusAcquirerSelection(t *testing.T) {
 	t.Run("nothing configured", func(t *testing.T) {
 		a, err := argusAcquirer("", ArgusAuth{})
 		require.NoError(t, err)
-		assert.IsType(t, &acquire.DefaultAcquirer{}, a)
+		assert.IsType(t, &DefaultAcquirer{}, a)
 	})
 
 	t.Run("basic", func(t *testing.T) {
 		a, err := argusAcquirer("", ArgusAuth{Basic: "Basic dXNlcjpwYXNz"})
 		require.NoError(t, err)
-		assert.IsType(t, &acquire.FixedValueAcquirer{}, a)
+		assert.IsType(t, &FixedValueAcquirer{}, a)
 	})
 
 	t.Run("jwt", func(t *testing.T) {
 		a, err := argusAcquirer("raw", ArgusAuth{JWT: jwtOptionsFor("http://auth.example.com")})
 		require.NoError(t, err)
-		assert.IsType(t, &acquire.RemoteBearerTokenAcquirer{}, a)
+		assert.IsType(t, &RemoteBearerTokenAcquirer{}, a)
 	})
 
 	t.Run("jwt wins over basic", func(t *testing.T) {
 		a, err := argusAcquirer("", ArgusAuth{JWT: jwtOptionsFor("http://auth.example.com"), Basic: "Basic x"})
 		require.NoError(t, err)
-		assert.IsType(t, &acquire.RemoteBearerTokenAcquirer{}, a)
+		assert.IsType(t, &RemoteBearerTokenAcquirer{}, a)
 	})
 
 	// Missing buffer or timeout means JWT is not configured, as with ancla 0.3.x.
 	t.Run("incomplete jwt falls back to basic", func(t *testing.T) {
 		a, err := argusAcquirer("", ArgusAuth{
-			JWT:   acquire.RemoteBearerTokenAcquirerOptions{AuthURL: "http://auth.example.com"},
+			JWT:   RemoteBearerTokenAcquirerOptions{AuthURL: "http://auth.example.com"},
 			Basic: "Basic x",
 		})
 		require.NoError(t, err)
-		assert.IsType(t, &acquire.FixedValueAcquirer{}, a)
+		assert.IsType(t, &FixedValueAcquirer{}, a)
 	})
 
 	t.Run("bad parser type", func(t *testing.T) {
@@ -182,5 +182,23 @@ func TestArgusAuthDecorator(t *testing.T) {
 
 		_, err := decorate(t, "raw", ArgusAuth{JWT: jwtOptionsFor(server.URL)})
 		assert.Error(t, err)
+	})
+
+	t.Run("token is cached until near expiry", func(t *testing.T) {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			w.Write([]byte(`{"serviceAccessToken":"abc","expires_in":3600}`))
+		}))
+		t.Cleanup(server.Close)
+
+		acquirer, err := argusAcquirer("simple", ArgusAuth{JWT: jwtOptionsFor(server.URL)})
+		require.NoError(t, err)
+		for range 3 {
+			value, err := acquirer.Acquire()
+			require.NoError(t, err)
+			assert.Equal(t, "Bearer abc", value)
+		}
+		assert.Equal(t, int32(1), requests.Load())
 	})
 }

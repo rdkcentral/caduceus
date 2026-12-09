@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	// nolint:staticcheck
+	"github.com/rdkcentral/webpa-common/v2/adapter"
 	"github.com/rdkcentral/wrp-go/v3"
-	"github.com/xmidt-org/webpa-common/v2/adapter"
 )
 
 func TestCaduceusHandler(t *testing.T) {

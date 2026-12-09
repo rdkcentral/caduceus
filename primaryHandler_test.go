@@ -10,6 +10,8 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,11 +22,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rdkcentral/sallust"
-	"github.com/xmidt-org/touchstone"
-	"github.com/xmidt-org/webpa-common/v2/adapter"
+	"github.com/rdkcentral/touchstone"
+	"github.com/rdkcentral/webpa-common/v2/adapter"
 
 	// nolint:staticcheck
-	"github.com/xmidt-org/webpa-common/v2/xmetrics"
+	"github.com/rdkcentral/webpa-common/v2/xmetrics"
 )
 
 func TestNewPrimaryHandler(t *testing.T) {
@@ -250,6 +252,67 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 				require.NoError(t, registry.NewCounterVec("auth_capability_check").WithLabelValues(capabilityOutcome, test.reason, "client", partner, endpoint).Write(&metric))
 				require.Equal(t, float64(2), metric.GetCounter().GetValue())
 			}
+		})
+	}
+}
+
+func TestJWTRefreshSource(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keySet, err := json.Marshal(map[string]interface{}{"keys": []map[string]interface{}{{
+		"kty": "RSA", "kid": "refreshed", "alg": "RS256",
+		"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+	}}})
+	require.NoError(t, err)
+	keyFile := filepath.Join(t.TempDir(), "keys.jwk")
+	require.NoError(t, os.WriteFile(keyFile, keySet, 0o600))
+
+	config := viper.New()
+	config.Set("jwtValidator.config.refresh.sources", []map[string]interface{}{{"uri": keyFile, "interval": "1h"}})
+	router, registry := authenticationTestRouter(t, config)
+
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": "client", "exp": time.Now().Add(time.Hour).Unix()})
+	token.Header["kid"] = "refreshed"
+	signed, err := token.SignedString(key)
+	require.NoError(t, err)
+
+	// the keys are loaded in the background
+	require.Eventually(t, func() bool {
+		request := httptest.NewRequest(http.MethodPost, "/api/v4/notify", nil)
+		request.Header.Set("Authorization", "Bearer "+signed)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response.Code == http.StatusNoContent
+	}, 5*time.Second, 50*time.Millisecond)
+
+	var metric metricdto.Metric
+	require.NoError(t, registry.NewCounterVec("auth_validation").WithLabelValues("Accepted").Write(&metric))
+	require.GreaterOrEqual(t, metric.GetCounter().GetValue(), float64(1))
+}
+
+func TestInvalidKeyConfig(t *testing.T) {
+	config := viper.New()
+	config.Set("jwtValidator.config.resolve.template", "ftp://keys.example.com/{keyID}")
+	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
+	require.NoError(t, err)
+	_, err = authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, nil)
+	require.Error(t, err)
+}
+
+func TestDeterminePartnerMetric(t *testing.T) {
+	for name, test := range map[string]struct {
+		partners []string
+		expected string
+	}{
+		"none":             {nil, "none"},
+		"one":              {[]string{"comcast"}, "comcast"},
+		"only wildcard":    {[]string{"*"}, "wildcard"},
+		"wildcard in many": {[]string{"comcast", "*"}, "wildcard"},
+		"many":             {[]string{"comcast", "sky"}, "many"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, test.expected, determinePartnerMetric(test.partners))
 		})
 	}
 }

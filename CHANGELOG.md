@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Moved the remaining xmidt-org dependencies to rdkcentral: bascule v1.8.9, clortho v0.5.8, touchstone v0.1.12 and webpa-common v2.10.28. No xmidt-org modules remain in `go.mod`.
+  - The `bascule/acquire` package no longer exists, so its Argus token acquirer now lives in `acquire.go`; the `webhook.BasicClientConfig.Auth` configuration is unchanged.
+  - bascule v1 replaced the constructor and enforcer, so authentication was rebuilt on its authenticator and authorizer. The `authHeader`, `jwtValidator` and `capabilityCheck` configuration, the v3/v4 response codes and the `auth_validation` and `auth_capability_check` metrics are unchanged.
+  - clortho no longer has `clortho.Config`, so `jwtValidator.config` is read into caduceus' own types with the same layout. Keys from `refresh.sources` are looked up first, then the `resolve.template` key is fetched on demand. Key fetches now time out after 30s when `resolve.timeout` is not set, and redirects from a key server are not followed.
 - Removed deprecated Bascule helper usage to avoid the legacy JOSE initialization panic on Go 1.27, preserving authentication configuration, v3/v4 responses, capability matching, and auth metrics.
 - Upgraded ancla to v0.7.1 and replaced the custom item decoder with `schema.ItemToSchema`. Webhooks stored in Argus by ancla 0.3.x and by ancla 0.5.x and later (schema v1 and v2) are all read; the webhook config layout, metric names and cut-off notification format are unchanged. Schema v2 registrations that use hash distribution, DNS SRV receivers or matchers other than destination/source are skipped with a warning.
 

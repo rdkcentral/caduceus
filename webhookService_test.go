@@ -17,7 +17,6 @@ import (
 	"github.com/rdkcentral/ancla/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/xmidt-org/bascule/acquire"
 	"go.uber.org/zap"
 )
 
@@ -114,7 +113,7 @@ func TestStartWebhookListenerConfigErrors(t *testing.T) {
 			JWTParserType: "other",
 			BasicClientConfig: ArgusClientConfig{
 				Address: "http://argus:6600", Bucket: "webhooks",
-				Auth: ArgusAuth{JWT: acquire.RemoteBearerTokenAcquirerOptions{
+				Auth: ArgusAuth{JWT: RemoteBearerTokenAcquirerOptions{
 					AuthURL: "http://auth.example.com", Buffer: time.Minute, Timeout: time.Minute,
 				}},
 			},

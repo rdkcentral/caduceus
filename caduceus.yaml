@@ -257,15 +257,20 @@ zap:
 jwtValidator:
   Config:
     Resolve:
-      # Template is a URI template used to fetch keys.  This template may
-      # use a single parameter named keyID, e.g. http://keys.com/{keyID}.
-      # This field is required and has no default.
+      # Template is a URI template used to fetch keys.  This template must
+      # use a single parameter named keyID, e.g. http://keys.com/{keyID}, and
+      # must be an http or https URI.  Keys are only fetched from this URI;
+      # redirects are not followed.
       Template: "http://localhost/{keyID}"
+      # Timeout is the longest a single key fetch may take.
+      # (Optional) Defaults to 30s.
+      Timeout: 30s
     Refresh:
       Sources:
         # URI is the location where keys are served.  By default, clortho supports
         # file://, http://, and https:// URIs, as well as standard file system paths
-        # such as /etc/foo/bar.jwk.
+        # such as /etc/foo/bar.jwk.  Every key must have a kid.  Keys from a
+        # source are looked up before the Template is used.
         #
         # This field is required and has no default.
         - URI: "http://localhost"
@@ -316,8 +321,8 @@ authHeader: ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=", "dXNlcjpwYXNz"]
 webhook:
   # JWTParserType establishes which parser type will be used by the JWT token
   # acquirer used by Argus. Options include 'simple' and 'raw'.
-  # Simple: parser assumes token payloads have the following structure:
-  # https://github.com/xmidt-org/bascule/blob/c011b128d6b95fa8358228535c63d1945347adaa/acquire/bearer.go#L77
+  # Simple: parser assumes the token endpoint answers with a JSON object of the
+  # form {"serviceAccessToken": "<token>", "expires_in": <seconds>}.
   # Raw: parser assumes all of the token payload == JWT token
   # (Optional). Defaults to 'simple'.
   JWTParserType: "raw"
