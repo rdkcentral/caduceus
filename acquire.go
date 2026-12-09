@@ -152,6 +152,11 @@ func (acquirer *RemoteBearerTokenAcquirer) Acquire() (string, error) {
 	acquirer.lock.Lock()
 	defer acquirer.lock.Unlock()
 
+	// another caller may have fetched a token while this one waited for the lock
+	if time.Now().Add(acquirer.options.Buffer).Before(acquirer.authValueExpiration) {
+		return acquirer.authValue, nil
+	}
+
 	req, err := http.NewRequest(http.MethodGet, acquirer.options.AuthURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to create new request for Bearer: %w", err)

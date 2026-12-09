@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -199,6 +200,32 @@ func TestArgusAuthDecorator(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "Bearer abc", value)
 		}
+		assert.Equal(t, int32(1), requests.Load())
+	})
+
+	t.Run("concurrent callers share one fetch", func(t *testing.T) {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			time.Sleep(50 * time.Millisecond)
+			w.Write([]byte(`{"serviceAccessToken":"abc","expires_in":3600}`))
+		}))
+		t.Cleanup(server.Close)
+
+		acquirer, err := argusAcquirer("simple", ArgusAuth{JWT: jwtOptionsFor(server.URL)})
+		require.NoError(t, err)
+
+		var wg sync.WaitGroup
+		for range 10 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				value, err := acquirer.Acquire()
+				assert.NoError(t, err)
+				assert.Equal(t, "Bearer abc", value)
+			}()
+		}
+		wg.Wait()
 		assert.Equal(t, int32(1), requests.Load())
 	})
 }
