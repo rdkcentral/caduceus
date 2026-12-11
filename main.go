@@ -49,6 +49,22 @@ var (
 	BuildTime = "undefined"
 )
 
+func migratedServerAuthTouchstoneConfig(config touchstone.Config, namespace, subsystem string) touchstone.Config {
+	if config.DefaultNamespace == "" {
+		config.DefaultNamespace = namespace
+		if config.DefaultNamespace == "" {
+			config.DefaultNamespace = applicationName
+		}
+	}
+	if config.DefaultSubsystem == "" {
+		config.DefaultSubsystem = subsystem
+		if config.DefaultSubsystem == "" {
+			config.DefaultSubsystem = applicationName
+		}
+	}
+	return config
+}
+
 // httpClientTimeout contains timeouts for an HTTP client and its requests.
 type httpClientTimeout struct {
 	// ClientTimeout is HTTP Client Timeout.
@@ -68,7 +84,7 @@ func caduceus(arguments []string) int {
 		v = viper.New()
 	)
 
-	if err := server.Configure(applicationName, arguments, f, v); err != nil {
+	if err := configureViper(applicationName, arguments, f, v); err != nil {
 		fmt.Fprintf(os.Stderr, "Unable to configure Viper environment: %s\n", err)
 		return 1
 	}
@@ -93,7 +109,7 @@ func caduceus(arguments []string) int {
 		return 1
 	}
 	logger.Info("initialized Viper environment", zap.String("configurationFile", v.ConfigFileUsed()))
-	server.CreateCPUProfileFile(v, f, logger)
+	startCPUProfile(f, logger)
 
 	var tsConfig touchstone.Config
 	// Get touchstone & zap configurations
@@ -101,30 +117,24 @@ func caduceus(arguments []string) int {
 		fmt.Fprintf(os.Stderr, "Unable to unmarshal touchstone configuration: %s\n", err)
 		return 1
 	}
-	if tsConfig.DefaultNamespace == "" {
-		tsConfig.DefaultNamespace = webPA.Metric.MetricsOptions.Namespace
-	}
-	if tsConfig.DefaultNamespace == "" {
-		tsConfig.DefaultNamespace = applicationName
-	}
-	if tsConfig.DefaultSubsystem == "" {
-		tsConfig.DefaultSubsystem = webPA.Metric.MetricsOptions.Subsystem
-	}
-	if tsConfig.DefaultSubsystem == "" {
-		tsConfig.DefaultSubsystem = applicationName
-	}
-	gatherer, registerer, err := touchstone.New(tsConfig)
+	serverAuthTSConfig := migratedServerAuthTouchstoneConfig(
+		tsConfig,
+		webPA.Metric.MetricsOptions.Namespace,
+		webPA.Metric.MetricsOptions.Subsystem,
+	)
+	gatherer, registerer, err := touchstone.New(serverAuthTSConfig)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Unable to initialize touchstone: %s\n", err)
 		return 1
 	}
-	tf := touchstone.NewFactory(tsConfig, logger, registerer)
-	authMetricSet, err := newAuthMetrics(tf)
+	applicationMetricsFactory := touchstone.NewFactory(tsConfig, logger, registerer)
+	serverAuthMetricsFactory := touchstone.NewFactory(serverAuthTSConfig, logger, registerer)
+	authMetricSet, err := newAuthMetrics(serverAuthMetricsFactory)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed auth metrics setup: %s\n", err)
 		return 1
 	}
-	serverHandlerMetrics, senderWrapperMetrics, outboundSenderMetrics, webhookMeasures, err := Metrics(tf)
+	serverHandlerMetrics, senderWrapperMetrics, outboundSenderMetrics, webhookMeasures, err := Metrics(applicationMetricsFactory)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed metrics setup: %s\n", err)
 		return 1
@@ -242,7 +252,7 @@ func caduceus(arguments []string) int {
 	}
 	rootRouter.Use(otelmux.Middleware("primary", otelMuxOptions...), candlelight.EchoFirstTraceNodeInfo(tracing, false))
 
-	primaryHandler, stopKeySets, err := NewPrimaryHandler(logger, v, authMetricSet, tf, serverWrapper, rootRouter, v.GetBool("previousVersionSupport"))
+	primaryHandler, stopKeySets, err := NewPrimaryHandler(logger, v, authMetricSet, serverAuthMetricsFactory, serverWrapper, rootRouter, v.GetBool("previousVersionSupport"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Handler creation error: %v\n", err)
 		return 1
@@ -255,7 +265,7 @@ func caduceus(arguments []string) int {
 		}
 	}()
 
-	serverApp, err := newArrangeServerApp(logger, webPA, primaryHandler, tf, registerer, gatherer)
+	serverApp, err := newArrangeServerApp(logger, webPA, primaryHandler, serverAuthMetricsFactory, registerer, gatherer)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Unable to initialize server application: %s\n", err)
 		return 1

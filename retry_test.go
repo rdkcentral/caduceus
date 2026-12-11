@@ -5,8 +5,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -61,4 +64,61 @@ func TestRetryDoer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRetryDoerUpdatesHostForAlternateDestination(t *testing.T) {
+	firstHost := make(chan string, 1)
+	firstServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		firstHost <- r.Host
+		time.Sleep(200 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer firstServer.Close()
+	alternateHost := make(chan string, 1)
+	alternateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		alternateHost <- r.Host
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer alternateServer.Close()
+
+	firstURL, err := url.Parse(firstServer.URL)
+	require.NoError(t, err)
+	alternateURL, err := url.Parse(alternateServer.URL)
+	require.NoError(t, err)
+	request, err := http.NewRequest(http.MethodPost, firstServer.URL+"/webhook", bytes.NewReader([]byte("payload")))
+	require.NoError(t, err)
+	request.Host = firstURL.Host
+
+	client := &http.Client{Timeout: 50 * time.Millisecond}
+	doer := retryDoer(zap.NewNop(), 1, time.Millisecond, func(request *http.Request) {
+		request.URL.Scheme = alternateURL.Scheme
+		request.URL.Host = alternateURL.Host
+	}, client.Do)
+
+	response, err := doer(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	assert.Equal(t, firstURL.Host, <-firstHost)
+	assert.Equal(t, alternateURL.Host, <-alternateHost)
+	assert.NoError(t, request.Context().Err())
+}
+
+func TestRetryDoerRetriesPerAttemptDeadline(t *testing.T) {
+	attempts := 0
+	next := func(*http.Request) (*http.Response, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	}
+	doer := retryDoer(zap.NewNop(), 1, time.Millisecond, func(*http.Request) {}, next)
+	request, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
+	require.NoError(t, err)
+
+	response, err := doer(request)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, response.StatusCode)
+	assert.Equal(t, 2, attempts)
 }

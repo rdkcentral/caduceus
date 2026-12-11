@@ -39,6 +39,35 @@ func TestMetricsWebhookMeasures(t *testing.T) {
 	assert.True(t, names["n_s_chrysom_polls_total"], "chrysom_polls_total missing: %v", keys(names))
 }
 
+func TestMetricsPreserveTouchstoneNamespaceWithoutSubsystem(t *testing.T) {
+	applicationConfig := touchstone.Config{DefaultNamespace: "xmidt"}
+	serverAuthConfig := migratedServerAuthTouchstoneConfig(applicationConfig, "", "")
+	require.Equal(t, "xmidt", serverAuthConfig.DefaultNamespace)
+	require.Equal(t, applicationName, serverAuthConfig.DefaultSubsystem)
+
+	gatherer, registerer, err := touchstone.New(serverAuthConfig)
+	require.NoError(t, err)
+	applicationFactory := touchstone.NewFactory(applicationConfig, sallust.Default(), registerer)
+	serverAuthFactory := touchstone.NewFactory(serverAuthConfig, sallust.Default(), registerer)
+
+	_, _, outboundMetrics, _, err := Metrics(applicationFactory)
+	require.NoError(t, err)
+	outboundMetrics.deliveryCounter.WithLabelValues("url", "reason", "event", "200").Inc()
+	authMetrics, err := newAuthMetrics(serverAuthFactory)
+	require.NoError(t, err)
+	authMetrics.validation.WithLabelValues(outcomeAccepted).Inc()
+
+	families, err := gatherer.Gather()
+	require.NoError(t, err)
+	names := map[string]bool{}
+	for _, family := range families {
+		names[family.GetName()] = true
+	}
+	assert.True(t, names["xmidt_delivery_count"])
+	assert.False(t, names["xmidt_caduceus_delivery_count"])
+	assert.True(t, names["xmidt_caduceus_auth_validation"])
+}
+
 func keys(m map[string]bool) string {
 	var out []string
 	for k := range m {

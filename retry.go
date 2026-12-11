@@ -51,7 +51,11 @@ func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry 
 					}
 					request.Body = body
 				}
+				previousHost := request.URL.Host
 				onRetry(request)
+				if request.Host == previousHost {
+					request.Host = request.URL.Host
+				}
 				logger.Debug("retrying HTTP transaction", zap.String("url", request.URL.String()), zap.Int("retry", attempt))
 			}
 			attempt++
@@ -80,11 +84,8 @@ func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry 
 	}
 }
 
-// shouldRetry retries temporary errors, except context deadline expirations.
+// shouldRetry reports whether an error is temporary.
 func shouldRetry(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return false
-	}
 	var te interface{ Temporary() bool }
 	return errors.As(err, &te) && te.Temporary()
 }

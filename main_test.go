@@ -4,11 +4,38 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) {
 	os.Exit(m.Run())
+}
+
+func TestConfigureViperRegistersFlagsAndLoadsSelectedConfig(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Chdir(tempDir)
+	require.NoError(t, os.WriteFile("custom.yaml", []byte("primary:\n  address: :9000\n"), 0o600))
+
+	flags := pflag.NewFlagSet(applicationName, pflag.ContinueOnError)
+	config := viper.New()
+	err := configureViper(applicationName, []string{
+		"--file", "custom",
+		"--cpuprofile", "cpu.out",
+		"--memprofile", "mem.out",
+	}, flags, config)
+	require.NoError(t, err)
+	require.NoError(t, config.ReadInConfig())
+
+	require.Equal(t, filepath.Join(tempDir, "custom.yaml"), config.ConfigFileUsed())
+	require.Equal(t, ":9000", config.GetString("primary.address"))
+	require.Equal(t, ":8081", config.GetString("health.address"))
+	require.Equal(t, "cpu.out", flags.Lookup("cpuprofile").Value.String())
+	require.Equal(t, "mem.out", flags.Lookup("memprofile").Value.String())
 }
 
 // func TestPrintVersionInfo(t *testing.T) {
