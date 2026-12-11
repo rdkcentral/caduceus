@@ -198,6 +198,8 @@ github.com/prometheus/procfs v0.23.0 h1:ad+S6FTkzwaMgacKLM5h6bNKExS+DMH0YiUwXItH
 github.com/prometheus/procfs v0.23.0/go.mod h1:3AVXO0FqLafyYFU/V/IQRZlC8Rgqz8Dm/x6pKLK+RIk=
 github.com/rdkcentral/ancla v0.7.6 h1:6+p7MDirT1PYK1Le3D5vjaKbi1RaI/aCVUa25/ZuafQ=
 github.com/rdkcentral/ancla v0.7.6/go.mod h1:eJ0d+bqhtgCpinYKWlQDlr4cqTO+jMV7uPoI6Lo/2Lk=
+github.com/rdkcentral/arrange v0.5.17 h1:O1jiubcrZJ+geaNAGTB7BsU3Mij5CXrzux9OBc25XUs=
+github.com/rdkcentral/arrange v0.5.17/go.mod h1:fSyAXlX2wjaXlRqQNh0m+OAUp+q0dqMBBgGPl3WO8+Q=
 github.com/rdkcentral/bascule v1.8.9 h1:DWLMbeIOfBwVQ0jWLgU0vjsoL9d6AmSjkSd/z6xjxss=
 github.com/rdkcentral/bascule v1.8.9/go.mod h1:GO9EYJDBVafUn29XywWNqVuijyGPazYVqZfjrU51/vs=
 github.com/rdkcentral/candlelight v0.4.6 h1:g5a6mOQk9kMkioUVLPSkYC7+7AK4jQzeioH32VIc6sY=

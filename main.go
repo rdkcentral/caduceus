@@ -14,14 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"sync"
 	"syscall"
 	"time"
 
 	"go.uber.org/zap"
 
 	"github.com/gorilla/mux"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rdkcentral/candlelight"
 	"github.com/rdkcentral/httpaux/recovery"
 	"github.com/rdkcentral/sallust"
@@ -68,20 +66,64 @@ func caduceus(arguments []string) int {
 	var (
 		f = pflag.NewFlagSet(applicationName, pflag.ContinueOnError)
 		v = viper.New()
-
-		logger, metricsRegistry, webPA, err = server.Initialize(applicationName, arguments, f, v, authCapabilitiesMetrics, authValidationMetrics)
 	)
 
-	promReg, ok := metricsRegistry.(prometheus.Registerer)
-	if !ok {
-		fmt.Fprintf(os.Stderr, "failed to get prometheus registerer")
+	if err := server.Configure(applicationName, arguments, f, v); err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to configure Viper environment: %s\n", err)
+		return 1
+	}
+	if err := v.ReadInConfig(); err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to read configuration: %s\n", err)
 		return 1
 	}
 
+	webPA := &server.WebPA{ApplicationName: applicationName}
+	if err := v.Unmarshal(webPA); err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to unmarshal server configuration: %s\n", err)
+		return 1
+	}
+	var zapConfig sallust.Config
+	if err := v.UnmarshalKey("zap", &zapConfig); err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to unmarshal zap configuration: %s\n", err)
+		return 1
+	}
+	logger, err := zapConfig.Build()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to initialize logger: %s\n", err)
+		return 1
+	}
+	logger.Info("initialized Viper environment", zap.String("configurationFile", v.ConfigFileUsed()))
+	server.CreateCPUProfileFile(v, f, logger)
+
 	var tsConfig touchstone.Config
 	// Get touchstone & zap configurations
-	v.UnmarshalKey("touchstone", &tsConfig)
-	tf := touchstone.NewFactory(tsConfig, logger, promReg)
+	if err := v.UnmarshalKey("touchstone", &tsConfig); err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to unmarshal touchstone configuration: %s\n", err)
+		return 1
+	}
+	if tsConfig.DefaultNamespace == "" {
+		tsConfig.DefaultNamespace = webPA.Metric.MetricsOptions.Namespace
+	}
+	if tsConfig.DefaultNamespace == "" {
+		tsConfig.DefaultNamespace = applicationName
+	}
+	if tsConfig.DefaultSubsystem == "" {
+		tsConfig.DefaultSubsystem = webPA.Metric.MetricsOptions.Subsystem
+	}
+	if tsConfig.DefaultSubsystem == "" {
+		tsConfig.DefaultSubsystem = applicationName
+	}
+	gatherer, registerer, err := touchstone.New(tsConfig)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to initialize touchstone: %s\n", err)
+		return 1
+	}
+	tf := touchstone.NewFactory(tsConfig, logger, registerer)
+	authMetricSet, err := newAuthMetrics(tf)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed auth metrics setup: %s\n", err)
+		return 1
+	}
 	serverHandlerMetrics, senderWrapperMetrics, outboundSenderMetrics, webhookMeasures, err := Metrics(tf)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed metrics setup: %s\n", err)
@@ -96,11 +138,6 @@ func caduceus(arguments []string) int {
 			os.Exit(1)
 		}
 		os.Exit(0)
-	}
-
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Unable to initialize Viper environment: %s\n", err)
-		return 1
 	}
 
 	logger.Info("viper environment successfully initialized", zap.Any("configurationFile", v.ConfigFileUsed()))
@@ -205,7 +242,7 @@ func caduceus(arguments []string) int {
 	}
 	rootRouter.Use(otelmux.Middleware("primary", otelMuxOptions...), candlelight.EchoFirstTraceNodeInfo(tracing, false))
 
-	primaryHandler, stopKeySets, err := NewPrimaryHandler(logger, v, metricsRegistry, tf, serverWrapper, rootRouter, v.GetBool("previousVersionSupport"))
+	primaryHandler, stopKeySets, err := NewPrimaryHandler(logger, v, authMetricSet, tf, serverWrapper, rootRouter, v.GetBool("previousVersionSupport"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Handler creation error: %v\n", err)
 		return 1
@@ -218,15 +255,32 @@ func caduceus(arguments []string) int {
 		}
 	}()
 
-	_, runnable, done := webPA.Prepare(logger, nil, metricsRegistry, primaryHandler)
-
-	waitGroup := &sync.WaitGroup{}
-	shutdown := make(chan struct{})
-	err = runnable.Run(waitGroup, shutdown)
+	serverApp, err := newArrangeServerApp(logger, webPA, primaryHandler, tf, registerer, gatherer)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Unable to start device manager: %s\n", err)
+		fmt.Fprintf(os.Stderr, "Unable to initialize server application: %s\n", err)
 		return 1
 	}
+	startCtx, startCancel := context.WithTimeout(context.Background(), defaultKeyClientTimeout)
+	err = serverApp.Start(startCtx)
+	startCancel()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to start HTTP servers: %s\n", err)
+		return 1
+	}
+
+	serverAppStarted := true
+	stopServers := func() {
+		if !serverAppStarted {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), defaultKeyClientTimeout)
+		defer cancel()
+		if err := serverApp.Stop(ctx); err != nil {
+			logger.Error("failed to stop HTTP servers", zap.Error(err))
+		}
+		serverAppStarted = false
+	}
+	defer stopServers()
 
 	//
 	// Now, initialize the service discovery infrastructure
@@ -257,14 +311,13 @@ func caduceus(arguments []string) int {
 		case s := <-signals:
 			logger.Error("exiting due to signal", zap.Any("signal", s))
 			exit = true
-		case <-done:
-			logger.Error("one or more servers exited")
+		case s := <-serverApp.Done():
+			logger.Error("server requested shutdown", zap.Any("signal", s))
 			exit = true
 		}
 	}
 
-	close(shutdown)
-	waitGroup.Wait()
+	stopServers()
 
 	// shutdown the sender wrapper gently so that all queued messages get serviced
 	caduceusSenderWrapper.Shutdown(true)
