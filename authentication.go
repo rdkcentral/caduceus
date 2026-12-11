@@ -12,11 +12,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/go-kit/kit/metrics"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rdkcentral/bascule"
 	"github.com/rdkcentral/bascule/basculehttp"
 	"github.com/rdkcentral/bascule/basculehttp/basculecaps"
-	"github.com/rdkcentral/webpa-common/v2/xmetrics"
+	"github.com/rdkcentral/touchstone"
 	"github.com/spf13/cast"
 	"go.uber.org/zap"
 )
@@ -61,36 +61,50 @@ type checksFailedError struct {
 func (e checksFailedError) Error() string { return e.err.Error() }
 func (e checksFailedError) Unwrap() error { return e.err }
 
-func authCapabilitiesMetrics() []xmetrics.Metric {
-	return []xmetrics.Metric{{
-		Name:       "auth_capability_check",
-		Type:       xmetrics.CounterType,
-		Help:       "Counter for the capability checker, providing outcome information by client, partner, and endpoint",
-		LabelNames: []string{"outcome", "reason", "clientid", "partnerid", "endpoint"},
-	}}
+type authMetrics struct {
+	validation *prometheus.CounterVec
+	capability *prometheus.CounterVec
 }
 
-func authValidationMetrics() []xmetrics.Metric {
-	return []xmetrics.Metric{
-		{
-			Name:       "auth_validation",
-			Type:       xmetrics.CounterType,
-			Help:       "Counter for success and failure reason results through bascule",
-			LabelNames: []string{"outcome"},
-		},
+func newAuthMetrics(tf *touchstone.Factory) (authMetrics, error) {
+	if tf == nil {
+		return authMetrics{}, errors.New("nil touchstone factory")
+	}
+
+	validation, err := tf.NewCounterVec(prometheus.CounterOpts{
+		Name: "auth_validation",
+		Help: "Counter for success and failure reason results through bascule",
+	}, "outcome")
+	if err != nil {
+		return authMetrics{}, fmt.Errorf("create auth validation counter: %w", err)
+	}
+
+	capability, err := tf.NewCounterVec(prometheus.CounterOpts{
+		Name: "auth_capability_check",
+		Help: "Counter for the capability checker, providing outcome information by client, partner, and endpoint",
+	}, "outcome", "reason", "clientid", "partnerid", "endpoint")
+	if err != nil {
+		return authMetrics{}, fmt.Errorf("create auth capability counter: %w", err)
+	}
+
+	for _, opts := range []prometheus.HistogramOpts{
 		{
 			Name:    "auth_from_nbf_seconds",
-			Type:    xmetrics.HistogramType,
 			Help:    "Difference (in seconds) between time of JWT validation and nbf (including leeway)",
 			Buckets: []float64{-61, -11, -2, -1, 0, 9, 60},
 		},
 		{
 			Name:    "auth_from_exp_seconds",
-			Type:    xmetrics.HistogramType,
 			Help:    "Difference (in seconds) between time of JWT validation and exp (including leeway)",
 			Buckets: []float64{-61, -11, -2, -1, 0, 9, 60},
 		},
+	} {
+		if _, err := tf.NewHistogram(opts); err != nil {
+			return authMetrics{}, fmt.Errorf("create %s histogram: %w", opts.Name, err)
+		}
 	}
+
+	return authMetrics{validation: validation, capability: capability}, nil
 }
 
 // invalidAuthorizationHeader reports whether the header is present but too
@@ -142,7 +156,7 @@ func emptyErrorMarshaler(*http.Request, error) (string, []byte, error) {
 // authMetricListener counts the outcome of each request's authentication and
 // authorization, and logs the failures.
 type authMetricListener struct {
-	counter metrics.Counter
+	counter *prometheus.CounterVec
 }
 
 func (listener authMetricListener) OnAuthenticate(event bascule.AuthenticateEvent[*http.Request]) {
@@ -151,18 +165,18 @@ func (listener authMetricListener) OnAuthenticate(event bascule.AuthenticateEven
 	}
 
 	outcome := authFailureOutcome(event.Source, event.Err)
-	listener.counter.With("outcome", outcome).Add(1)
+	listener.counter.WithLabelValues(outcome).Inc()
 	getLogger(event.Source.Context()).Error("authentication failed", zap.String("reason", outcome), zap.Error(event.Err))
 }
 
 func (listener authMetricListener) OnAuthorize(event bascule.AuthorizeEvent[*http.Request]) {
 	if event.Err != nil {
-		listener.counter.With("outcome", outcomeChecksFailed).Add(1)
+		listener.counter.WithLabelValues(outcomeChecksFailed).Inc()
 		getLogger(event.Resource.Context()).Error("authorization failed", zap.Error(event.Err))
 		return
 	}
 
-	listener.counter.With("outcome", outcomeAccepted).Add(1)
+	listener.counter.WithLabelValues(outcomeAccepted).Inc()
 }
 
 // basicCredentialsValidator rejects a Basic token that isn't one of the
@@ -215,7 +229,7 @@ func (rules bearerRules) Approve(ctx context.Context, request *http.Request, tok
 type capabilityMetricValidator struct {
 	approver  *basculecaps.Approver
 	normalize func(url.URL) url.URL
-	counter   metrics.Counter
+	counter   *prometheus.CounterVec
 	endpoints []*regexp.Regexp
 	enforce   bool
 }
@@ -223,7 +237,7 @@ type capabilityMetricValidator struct {
 // newCapabilityValidator builds the capability check for one API version.
 // pathPrefix is removed from the request path before it is checked, so that
 // capabilities don't depend on the API version.
-func newCapabilityValidator(cfg CapabilityConfig, pathPrefix string, counter metrics.Counter, endpoints []*regexp.Regexp) (*capabilityMetricValidator, error) {
+func newCapabilityValidator(cfg CapabilityConfig, pathPrefix string, counter *prometheus.CounterVec, endpoints []*regexp.Regexp) (*capabilityMetricValidator, error) {
 	normalize := func(u url.URL) url.URL {
 		u.Path = strings.TrimPrefix(u.Path, pathPrefix)
 		u.RawPath = strings.TrimPrefix(u.RawPath, pathPrefix)
@@ -258,7 +272,7 @@ func (validator *capabilityMetricValidator) Approve(ctx context.Context, request
 	if err != nil && validator.enforce {
 		outcome = "rejected"
 	}
-	validator.counter.With("outcome", outcome, "reason", reason, "clientid", client, "partnerid", partner, "endpoint", endpoint).Add(1)
+	validator.counter.WithLabelValues(outcome, reason, client, partner, endpoint).Inc()
 	if err != nil && validator.enforce {
 		return checksFailedError{err: err}
 	}

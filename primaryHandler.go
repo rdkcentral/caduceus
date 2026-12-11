@@ -12,19 +12,16 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/go-kit/kit/metrics"
 	"github.com/gorilla/mux"
 	"github.com/justinas/alice"
 	"github.com/lestrrat-go/jwx/v4/jwt"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rdkcentral/bascule"
 	"github.com/rdkcentral/bascule/basculehttp"
 	"github.com/rdkcentral/bascule/basculejwt"
 	"github.com/rdkcentral/touchstone"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
-
-	// nolint:staticcheck
-	"github.com/rdkcentral/webpa-common/v2/xmetrics"
 )
 
 const (
@@ -51,8 +48,8 @@ type JWTValidator struct {
 	AcceptableSkew time.Duration
 }
 
-func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, registry xmetrics.Registry, tf *touchstone.Factory, sw *ServerHandler, router *mux.Router, prevVersionSupport bool) (*mux.Router, func(context.Context) error, error) {
-	auth, stopKeySets, err := authenticationMiddleware(v, l, registry, tf)
+func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, authMetrics authMetrics, tf *touchstone.Factory, sw *ServerHandler, router *mux.Router, prevVersionSupport bool) (*mux.Router, func(context.Context) error, error) {
+	auth, stopKeySets, err := authenticationMiddleware(v, l, authMetrics, tf)
 	if err != nil {
 		return nil, nil, fmt.Errorf("unable to build authentication middleware: %w", err)
 	}
@@ -70,12 +67,12 @@ func NewPrimaryHandler(l *zap.Logger, v *viper.Viper, registry xmetrics.Registry
 }
 
 // authenticationMiddleware configures the authorization requirements for requests to reach the main handler
-func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetrics.Registry, tf *touchstone.Factory) (*alice.Chain, func(context.Context) error, error) {
-	if registry == nil {
-		return nil, nil, errors.New("nil registry")
+func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, authMetrics authMetrics, tf *touchstone.Factory) (*alice.Chain, func(context.Context) error, error) {
+	if authMetrics.validation == nil {
+		return nil, nil, errors.New("nil auth validation counter")
 	}
 
-	listener := authMetricListener{counter: registry.NewCounter("auth_validation")}
+	listener := authMetricListener{counter: authMetrics.validation}
 
 	basicAllowed := make(map[string]string)
 	basicAuth := v.GetStringSlice("authHeader")
@@ -153,9 +150,12 @@ func authenticationMiddleware(v *viper.Viper, logger *zap.Logger, registry xmetr
 	checkCapabilities := capabilityCheck.Type == "enforce" || capabilityCheck.Type == "monitor"
 
 	var endpoints []*regexp.Regexp
-	var capabilityCounter metrics.Counter
+	var capabilityCounter *prometheus.CounterVec
 	if checkCapabilities {
-		capabilityCounter = registry.NewCounter("auth_capability_check")
+		if authMetrics.capability == nil {
+			return nil, nil, errors.New("nil auth capability counter")
+		}
+		capabilityCounter = authMetrics.capability
 		for _, e := range capabilityCheck.EndpointBuckets {
 			r, err := regexp.Compile(e)
 			if err != nil {

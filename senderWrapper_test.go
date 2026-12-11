@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/rdkcentral/webpa-common/v2/adapter"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
+	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/wrp-go/v3"
 )
 
@@ -102,7 +102,7 @@ func getFakeFactory() *SenderWrapperFactory {
 		NumWorkersPerSender: 10,
 		QueueSizePerSender:  10,
 		CutOffPeriod:        30 * time.Second,
-		Logger:              adapter.DefaultLogger().Logger,
+		Logger:              sallust.Default(),
 		Linger:              0 * time.Second,
 		Metrics: SenderWrapperMetrics{
 			eventType: fakeIgnore,

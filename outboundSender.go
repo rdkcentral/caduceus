@@ -24,13 +24,8 @@ import (
 
 	"go.uber.org/zap"
 
-	gokitprometheus "github.com/go-kit/kit/metrics/prometheus"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/rdkcentral/webpa-common/v2/device"
 
-	// nolint:staticcheck
-	"github.com/rdkcentral/webpa-common/v2/semaphore"
-	"github.com/rdkcentral/webpa-common/v2/xhttp"
 	"github.com/rdkcentral/wrp-go/v3"
 	"github.com/rdkcentral/wrp-go/v3/wrphttp"
 )
@@ -117,7 +112,7 @@ type CaduceusOutboundSender struct {
 	metrics           OutboundSenderMetrics
 	wg                sync.WaitGroup
 	cutOffPeriod      time.Duration
-	workers           semaphore.Interface
+	workers           chan struct{}
 	maxWorkers        int
 	failureMsg        FailureMessage
 	logger            *zap.Logger
@@ -191,7 +186,7 @@ func (osf OutboundSenderFactory) New() (obs OutboundSender, err error) {
 		return nil, err
 	}
 
-	caduceusOutboundSender.workers = semaphore.New(caduceusOutboundSender.maxWorkers)
+	caduceusOutboundSender.workers = make(chan struct{}, caduceusOutboundSender.maxWorkers)
 	caduceusOutboundSender.wg.Add(1)
 	go caduceusOutboundSender.dispatcher()
 
@@ -500,13 +495,13 @@ Loop:
 			obs.Empty(obs.metrics.droppedMessage.With(prometheus.Labels{urlLabel: obs.id, reasonLabel: "expired"}))
 			continue
 		}
-		obs.workers.Acquire()
+		obs.workers <- struct{}{}
 		obs.metrics.currentWorkersGauge.With(prometheus.Labels{urlLabel: obs.id}).Add(1.0)
 
 		go obs.send(urls, secret, accept, msg)
 	}
 	for i := 0; i < obs.maxWorkers; i++ {
-		obs.workers.Acquire()
+		obs.workers <- struct{}{}
 	}
 }
 
@@ -521,7 +516,7 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 			panic(r)
 		}
 
-		obs.workers.Release()
+		<-obs.workers
 		obs.metrics.currentWorkersGauge.With(prometheus.Labels{urlLabel: obs.id}).Add(-1.0)
 	}()
 
@@ -561,7 +556,7 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	req.Header.Set("X-Webpa-Transaction-Id", msg.TransactionUUID)
 
 	// Add the device id without the trailing service
-	id, _ := device.ParseID(msg.Source)
+	id, _ := wrp.ParseDeviceID(msg.Source)
 	// Deprecated: X-Webpa-Device-Id should only be used for backwards compatibility.
 	// Use X-Webpa-Source instead.
 	req.Header.Set("X-Webpa-Device-Id", string(id))
@@ -583,18 +578,11 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	// since eventType is only used to enrich metrics and logging, remove invalid UTF-8 characters from the URL
 	eventType := strings.ToValidUTF8(msg.FindEventStringSubMatch(), "")
 
-	retryOptions := xhttp.RetryOptions{
-		Logger:   obs.logger,
-		Retries:  obs.deliveryRetries,
-		Interval: obs.deliveryInterval,
-		Counter:  gokitprometheus.NewCounter(obs.metrics.deliveryRetryCounter.MustCurryWith(prometheus.Labels{urlLabel: obs.id, eventLabel: eventType})),
-		// Always retry on failures up to the max count.
-		ShouldRetry:       xhttp.ShouldRetry,
-		ShouldRetryStatus: xhttp.RetryCodes,
-	}
+	retryCounter := obs.metrics.deliveryRetryCounter.With(prometheus.Labels{urlLabel: obs.id, eventLabel: eventType})
 
 	// update subsequent requests with the next url in the list upon failure
-	retryOptions.UpdateRequest = func(request *http.Request) {
+	updateRequest := func(request *http.Request) {
+		retryCounter.Add(1.0)
 		urls = urls.Next()
 		tmp, err := url.Parse(urls.Value.(string))
 		if err != nil {
@@ -608,7 +596,7 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	// Send it
 	obs.logger.Debug("attempting to send event", zap.String("event.source", msg.Source), zap.String("event.destination", msg.Destination))
 
-	retryer := xhttp.RetryTransactor(retryOptions, obs.sender.Do)
+	retryer := retryDoer(obs.logger, obs.deliveryRetries, obs.deliveryInterval, updateRequest, obs.sender.Do)
 	client := obs.clientMiddleware(doerFunc(retryer))
 	resp, err := client.Do(req)
 

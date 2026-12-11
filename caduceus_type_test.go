@@ -7,12 +7,12 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	// nolint:staticcheck
-	"github.com/rdkcentral/webpa-common/v2/adapter"
+	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/wrp-go/v3"
 )
 
 func TestCaduceusHandler(t *testing.T) {
-	logger := adapter.DefaultLogger().Logger
+	logger := sallust.Default()
 
 	fakeSenderWrapper := new(mockSenderWrapper)
 	fakeSenderWrapper.On("Queue", mock.AnythingOfType("*wrp.Message")).Return().Once()

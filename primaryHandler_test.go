@@ -19,7 +19,7 @@ import (
 
 	"github.com/golang-jwt/jwt"
 	"github.com/gorilla/mux"
-	metricdto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/rdkcentral/clortho"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
@@ -29,22 +29,16 @@ import (
 
 	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/touchstone"
-	"github.com/rdkcentral/webpa-common/v2/adapter"
-
-	// nolint:staticcheck
-	"github.com/rdkcentral/webpa-common/v2/xmetrics"
 )
 
 func TestNewPrimaryHandler(t *testing.T) {
 	var (
-		l                  = adapter.DefaultLogger().Logger
+		l                  = sallust.Default()
 		viper              = viper.New()
 		sw                 = &ServerHandler{}
 		expectedAuthHeader = []string{"Basic xxxxxxx"}
 	)
 	require := require.New(t)
-	r, err := xmetrics.NewRegistry(nil)
-	require.NoError(err)
 	cfg := touchstone.Config{
 		DefaultNamespace: "n",
 		DefaultSubsystem: "s",
@@ -54,9 +48,11 @@ func TestNewPrimaryHandler(t *testing.T) {
 
 	tf := touchstone.NewFactory(cfg, sallust.Default(), pr)
 	require.NotNil(tf)
+	metrics, err := newAuthMetrics(tf)
+	require.NoError(err)
 
 	viper.Set("authHeader", expectedAuthHeader)
-	_, stopKeySets, err := NewPrimaryHandler(l, viper, r, tf, sw, mux.NewRouter(), true)
+	_, stopKeySets, err := NewPrimaryHandler(l, viper, metrics, tf, sw, mux.NewRouter(), true)
 	if err != nil {
 		t.Fatalf("NewPrimaryHandler failed: %v", err)
 	}
@@ -106,15 +102,15 @@ func TestAuthenticationCompatibility(t *testing.T) {
 	}
 }
 
-func authenticationTestRouter(t *testing.T, config *viper.Viper) (*mux.Router, xmetrics.Registry) {
+func authenticationTestRouter(t *testing.T, config *viper.Viper) (*mux.Router, authMetrics) {
 	t.Helper()
-	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
-	require.NoError(t, err)
 	metricConfig := touchstone.Config{DefaultNamespace: "n", DefaultSubsystem: "s"}
 	_, prometheusRegistry, err := touchstone.New(metricConfig)
 	require.NoError(t, err)
 	factory := touchstone.NewFactory(metricConfig, sallust.Default(), prometheusRegistry)
-	chain, stopKeySets, err := authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, factory)
+	metrics, err := newAuthMetrics(factory)
+	require.NoError(t, err)
+	chain, stopKeySets, err := authenticationMiddleware(config, sallust.Default(), metrics, factory)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -125,7 +121,7 @@ func authenticationTestRouter(t *testing.T, config *viper.Viper) (*mux.Router, x
 	router.Handle("/api/{version:v3|v4}/notify", chain.ThenFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.WriteHeader(http.StatusNoContent)
 	}))
-	return router, registry
+	return router, metrics
 }
 
 func TestJWTAuthenticationCompatibility(t *testing.T) {
@@ -194,7 +190,7 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 			if test.skew > 0 {
 				config.Set("jwtValidator.acceptableSkew", test.skew)
 			}
-			router, registry := authenticationTestRouter(t, config)
+			router, metrics := authenticationTestRouter(t, config)
 			claims := jwt.MapClaims{
 				"sub": "client", "exp": now + 3600, "nbf": now - 60, "iat": now - 60,
 				"capabilities":     []string{"xmidt:^notify$:post"},
@@ -250,9 +246,7 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 			case http.StatusForbidden:
 				outcome = "checks_failed"
 			}
-			var metric metricdto.Metric
-			require.NoError(t, registry.NewCounterVec("auth_validation").WithLabelValues(outcome).Write(&metric))
-			require.Equal(t, float64(2), metric.GetCounter().GetValue())
+			require.Equal(t, float64(2), testutil.ToFloat64(metrics.validation.WithLabelValues(outcome)))
 			if test.mode != "" && test.status != http.StatusUnauthorized {
 				capabilityOutcome := "accepted"
 				if test.status == http.StatusForbidden {
@@ -262,8 +256,7 @@ func TestJWTAuthenticationCompatibility(t *testing.T) {
 				if test.reason == "undetermined_partner_ID" {
 					partner, endpoint = "", ""
 				}
-				require.NoError(t, registry.NewCounterVec("auth_capability_check").WithLabelValues(capabilityOutcome, test.reason, "client", partner, endpoint).Write(&metric))
-				require.Equal(t, float64(2), metric.GetCounter().GetValue())
+				require.Equal(t, float64(2), testutil.ToFloat64(metrics.capability.WithLabelValues(capabilityOutcome, test.reason, "client", partner, endpoint)))
 			}
 		})
 	}
@@ -283,7 +276,7 @@ func TestJWTRefreshSource(t *testing.T) {
 
 	config := viper.New()
 	config.Set("jwtValidator.config.keySets", []map[string]interface{}{{"sources": []map[string]interface{}{{"uri": keyFile, "refreshInterval": "1h"}}}})
-	router, registry := authenticationTestRouter(t, config)
+	router, metrics := authenticationTestRouter(t, config)
 
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": "client", "exp": time.Now().Add(time.Hour).Unix()})
 	token.Header["kid"] = "refreshed"
@@ -296,9 +289,7 @@ func TestJWTRefreshSource(t *testing.T) {
 	router.ServeHTTP(response, request)
 	require.Equal(t, http.StatusNoContent, response.Code)
 
-	var metric metricdto.Metric
-	require.NoError(t, registry.NewCounterVec("auth_validation").WithLabelValues("Accepted").Write(&metric))
-	require.GreaterOrEqual(t, metric.GetCounter().GetValue(), float64(1))
+	require.GreaterOrEqual(t, testutil.ToFloat64(metrics.validation.WithLabelValues("Accepted")), float64(1))
 }
 
 func TestKeySetStartupWaitsForInitialRefresh(t *testing.T) {
@@ -402,11 +393,15 @@ func TestBasicCredentialsNotLogged(t *testing.T) {
 
 	config := viper.New()
 	config.Set("authHeader", []string{valid, malformed, noPassword})
-	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
+	metricConfig := touchstone.Config{DefaultNamespace: "n", DefaultSubsystem: "s"}
+	_, prometheusRegistry, err := touchstone.New(metricConfig)
+	require.NoError(t, err)
+	factory := touchstone.NewFactory(metricConfig, sallust.Default(), prometheusRegistry)
+	metrics, err := newAuthMetrics(factory)
 	require.NoError(t, err)
 
 	core, logs := observer.New(zap.DebugLevel)
-	_, stopKeySets, err := authenticationMiddleware(config, zap.New(core), registry, nil)
+	_, stopKeySets, err := authenticationMiddleware(config, zap.New(core), metrics, nil)
 	require.NoError(t, err)
 	require.NoError(t, stopKeySets(context.Background()))
 
@@ -434,9 +429,13 @@ func TestBasicCredentialsNotLogged(t *testing.T) {
 func TestInvalidKeyConfig(t *testing.T) {
 	config := viper.New()
 	config.Set("jwtValidator.config.perKeys", []map[string]interface{}{{"template": "ftp://keys.example.com/{keyID}"}})
-	registry, err := xmetrics.NewRegistry(nil, authCapabilitiesMetrics, authValidationMetrics)
+	metricConfig := touchstone.Config{DefaultNamespace: "n", DefaultSubsystem: "s"}
+	_, prometheusRegistry, err := touchstone.New(metricConfig)
 	require.NoError(t, err)
-	_, _, err = authenticationMiddleware(config, adapter.DefaultLogger().Logger, registry, nil)
+	factory := touchstone.NewFactory(metricConfig, sallust.Default(), prometheusRegistry)
+	metrics, err := newAuthMetrics(factory)
+	require.NoError(t, err)
+	_, _, err = authenticationMiddleware(config, sallust.Default(), metrics, nil)
 	require.Error(t, err)
 }
 
