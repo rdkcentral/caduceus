@@ -16,7 +16,7 @@ require (
 	github.com/rdkcentral/candlelight v0.4.6
 	github.com/rdkcentral/clortho v0.5.10
 	github.com/rdkcentral/httpaux v0.4.9
-	github.com/rdkcentral/sallust v0.2.12
+	github.com/rdkcentral/sallust v0.2.13
 	github.com/rdkcentral/touchstone v0.1.12
 	github.com/rdkcentral/webhook-schema v0.2.12
 	github.com/rdkcentral/webpa-common/v2 v2.10.28
