@@ -212,8 +212,8 @@ github.com/rdkcentral/eventor v1.0.55 h1:RQVwoG1v28xw9vGsKNCSlshscBdkkGvuA6hlq2N
 github.com/rdkcentral/eventor v1.0.55/go.mod h1:KhQoWpaYcjoDxtrcVPuM0o/XwCtSI0+HQ6PxOAYYCOY=
 github.com/rdkcentral/httpaux v0.4.9 h1:bpqqqmzARZtRLEpiB5sybQOmH8AHQMuFILHO8rwPa3k=
 github.com/rdkcentral/httpaux v0.4.9/go.mod h1:2SeqsLeAxKw8BhUEjNo9N/kMuWIcbZRsApznnF0sDgE=
-github.com/rdkcentral/sallust v0.2.12 h1:h/zPmnozv6vEqYdiFIrjFcw9dEg9ZbKAoY8cs/GYXTU=
-github.com/rdkcentral/sallust v0.2.12/go.mod h1:wK3HUwqA+FNnkLE9nvQKBa3vjyibtIuMc6NW49fm/aw=
+github.com/rdkcentral/sallust v0.2.13 h1:5yIfavcXxbWqIQ5JaN+Is/XphDhzuJr2uj1MgVB/VIE=
+github.com/rdkcentral/sallust v0.2.13/go.mod h1:wK3HUwqA+FNnkLE9nvQKBa3vjyibtIuMc6NW49fm/aw=
 github.com/rdkcentral/touchstone v0.1.12 h1:4rfDLeeQSw2mNddN1nHkpDdaWa6WD4FqDGw2m5vmscc=
 github.com/rdkcentral/touchstone v0.1.12/go.mod h1:oVDBdBCfK5EPm3FtNE6BN443qeOcKGfsctokMt9dJ8o=
 github.com/rdkcentral/urlegit v0.1.35 h1:mpAVvzeQs6eEFxBkfPhnZJRotlPhA/puZZjxIgvMy5o=
