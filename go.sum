@@ -202,8 +202,8 @@ github.com/rdkcentral/ancla v0.7.7 h1:ZH8mmMpGqGvw3YcicvA5M97KOANo70Ax2KlZPGr3eD
 github.com/rdkcentral/ancla v0.7.7/go.mod h1:EHz+RQVheGIWJ+xl8hFs/XcztmbPHoPUc1PmyqgA1qo=
 github.com/rdkcentral/bascule v1.8.10 h1:GvVhQrTROFbia1SBBKdG1Dv7fta5EqbGI/A5Z+GJn98=
 github.com/rdkcentral/bascule v1.8.10/go.mod h1:C667ww668GWKXVQDD1hcCJ2eoykv+ait/8vk+IACov4=
-github.com/rdkcentral/candlelight v0.4.6 h1:g5a6mOQk9kMkioUVLPSkYC7+7AK4jQzeioH32VIc6sY=
-github.com/rdkcentral/candlelight v0.4.6/go.mod h1:GHqBfkSfuk6WIszHb6M1JAHUXCqB3E6gtUEczQTqqf0=
+github.com/rdkcentral/candlelight v0.4.7 h1:pwERFN28pSv3TsN2bba3QIAd/x/udXFeZPmAUoKwUhQ=
+github.com/rdkcentral/candlelight v0.4.7/go.mod h1:l5q+WQpfjakz3jL1UZtm7pTCTwEdsXXqPgmbnuhUdJ0=
 github.com/rdkcentral/chronon v0.1.18 h1:nfbP5clSr1c2DQiJE2mPNocw4EaMppxDs0+5KTtNIec=
 github.com/rdkcentral/chronon v0.1.18/go.mod h1:5YKbczXD23NG/cWo8pm4cd/zV95EGm0nHHjmIUxeIi8=
 github.com/rdkcentral/clortho v0.5.11 h1:2KMHNxn1s7/wYyrPsnpHGMCQMjjAxf7QHAdiB5Nn+BA=
@@ -224,10 +224,10 @@ github.com/rdkcentral/webpa-common/v2 v2.10.28 h1:aCfP8gWupDx5vEKxpt1J4ZtqPrk7SG
 github.com/rdkcentral/webpa-common/v2 v2.10.28/go.mod h1:FOHAFSCHfaiz6eAoYIxrEKaDVb0vJWOXWuy3cXm0ayU=
 github.com/rdkcentral/wrp-go/v3 v3.7.6 h1:x/kVBqekqgnwh3eu6DbBe372jf+FDx/wAW1dPZVwA98=
 github.com/rdkcentral/wrp-go/v3 v3.7.6/go.mod h1:LHjIKaZxu1gM5gyR9UJU7EB0D79UjUIzb3GMKbyVzbQ=
-github.com/rdkcentral/wrp-go/v5 v5.4.9 h1:PMX3EwFVfB7PKubfRYRF1VUmOdFtXoZu7SwnETbm8ro=
-github.com/rdkcentral/wrp-go/v5 v5.4.9/go.mod h1:qxUzZD2aPqnhxmQHl55R+nbogR0F5kJReQnPcGenZpg=
-github.com/rdkcentral/wrphttp v0.4.5 h1:tqngTgNS2e6/kuNHJ1cfxDZ2/CoZi+8AmDNodgXDbTw=
-github.com/rdkcentral/wrphttp v0.4.5/go.mod h1:XKYHzsHp84ngzEe+5AWsUuUeYxd2YVHLwtAcvZrUf9c=
+github.com/rdkcentral/wrp-go/v5 v5.4.10 h1:73UKFVUWZwd/08gmRlSzAf3NQnAWsOoz9b9FEgzzAxw=
+github.com/rdkcentral/wrp-go/v5 v5.4.10/go.mod h1:qxUzZD2aPqnhxmQHl55R+nbogR0F5kJReQnPcGenZpg=
+github.com/rdkcentral/wrphttp v0.4.6 h1:w0GMgBA/hDGZ/tOcfJfhdDONB6wtvz8lH+uyCcP7+JU=
+github.com/rdkcentral/wrphttp v0.4.6/go.mod h1:XKYHzsHp84ngzEe+5AWsUuUeYxd2YVHLwtAcvZrUf9c=
 github.com/rogpeppe/go-internal v1.9.0 h1:73kH8U+JUqXU8lRuOHeVHaa/SZPifC7BkcraZVejAe8=
 github.com/rogpeppe/go-internal v1.9.0/go.mod h1:WtVeX8xhTBvf0smdhujwtBcq4Qrzq/fJaraNFVN+nFs=
 github.com/sagikazarmark/locafero v0.11.0 h1:1iurJgmM9G3PA/I+wWYIOw/5SyBtxapeHDcg+AAIFXc=

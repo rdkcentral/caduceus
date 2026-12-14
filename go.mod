@@ -13,7 +13,7 @@ require (
 	github.com/prometheus/client_model v0.6.3
 	github.com/rdkcentral/ancla v0.7.7
 	github.com/rdkcentral/bascule v1.8.10
-	github.com/rdkcentral/candlelight v0.4.6
+	github.com/rdkcentral/candlelight v0.4.7
 	github.com/rdkcentral/clortho v0.5.11
 	github.com/rdkcentral/httpaux v0.4.9
 	github.com/rdkcentral/sallust v0.2.13
@@ -76,8 +76,8 @@ require (
 	github.com/rdkcentral/chronon v0.1.18 // indirect
 	github.com/rdkcentral/eventor v1.0.55 // indirect
 	github.com/rdkcentral/urlegit v0.1.35 // indirect
-	github.com/rdkcentral/wrp-go/v5 v5.4.9 // indirect
-	github.com/rdkcentral/wrphttp v0.4.5 // indirect
+	github.com/rdkcentral/wrp-go/v5 v5.4.10 // indirect
+	github.com/rdkcentral/wrphttp v0.4.6 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
 	github.com/segmentio/ksuid v1.0.4 // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
