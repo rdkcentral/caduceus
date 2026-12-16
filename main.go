@@ -31,9 +31,12 @@ import (
 )
 
 const (
-	applicationName  = "caduceus"
-	defaultKeyID     = "current"
-	tracingConfigKey = "tracing"
+	// defaultSenderClientTimeout bounds each delivery attempt, including reading
+	// the response body, when sender.clientTimeout is unset.
+	defaultSenderClientTimeout = 60 * time.Second
+	applicationName            = "caduceus"
+	defaultKeyID               = "current"
+	tracingConfigKey           = "tracing"
 )
 
 var (
@@ -152,6 +155,10 @@ func caduceus(arguments []string) int {
 		return 1
 	}
 	logger.Info("tracing status", zap.Bool("enabled", !tracing.IsNoop()))
+
+	if caduceusConfig.Sender.ClientTimeout <= 0 {
+		caduceusConfig.Sender.ClientTimeout = defaultSenderClientTimeout
+	}
 
 	var tr http.RoundTripper = &http.Transport{
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: caduceusConfig.Sender.DisableClientHostnameValidation},

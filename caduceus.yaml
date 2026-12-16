@@ -412,7 +412,8 @@ sender:
   # before the delivery pipeline is torn down.
   linger: 180s
 
-  # (Deprecated)
+  # clientTimeout bounds each delivery attempt, including reading the response
+  # body.  Defaults to 60s.
   # clientTimeout: 60s
 
   # disableClientHostnameValidation provides a way to bypass TLS validation

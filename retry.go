@@ -15,7 +15,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const defaultRetryInterval = time.Second
+const (
+	defaultRetryInterval = time.Second
+	maxDrainBytes        = 4096
+)
 
 var errRetryStatus = errors.New("retryable response status")
 
@@ -99,14 +102,18 @@ func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry 
 	}
 }
 
+// drainAndCloseResponse reads a bounded amount of the body so the connection
+// can be reused.  A body left open is cut off by the client timeout, and a
+// larger one is closed without being read to the end.
 func drainAndCloseResponse(response *http.Response) {
 	if response == nil || response.Body == nil {
 		return
 	}
-	_, _ = io.Copy(io.Discard, response.Body)
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxDrainBytes))
 	_ = response.Body.Close()
 }
 
+// closeResponseBody closes the body without reading it.
 func closeResponseBody(response *http.Response) {
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()

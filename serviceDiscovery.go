@@ -104,16 +104,8 @@ func startConsulServiceDiscovery(logger *zap.Logger, defaultScheme string, optio
 		return nil, errors.New("no watches or registrations configured")
 	}
 
-	seenInstances := make(map[string]bool, len(options.Registrations))
 	builder := new(praetorsd.DefinitionsBuilder)
 	for _, registration := range options.Registrations {
-		instance := serviceInstance(defaultScheme, registration.Address, registration.Port)
-		if seenInstances[instance] {
-			logger.Warn("skipping duplicate registration", zap.String("instance", instance))
-			continue
-		}
-		seenInstances[instance] = true
-
 		if !options.DisableGenerateID {
 			if err := ensureConsulRegistrationIDs(&registration); err != nil {
 				return nil, fmt.Errorf("generate Consul registration ID: %w", err)
@@ -197,14 +189,7 @@ func startZookeeperServiceDiscovery(logger *zap.Logger, options zookeeperService
 	}
 
 	registrars := make([]*zk.Registrar, 0, len(options.Registrations))
-	seenInstances := make(map[string]bool, len(options.Registrations))
 	for _, registration := range options.Registrations {
-		instance := registration.instance()
-		if seenInstances[instance] {
-			logger.Warn("skipping duplicate registration", zap.String("instance", instance))
-			continue
-		}
-		seenInstances[instance] = true
 		registrars = append(registrars, zk.NewRegistrar(client, registration.service(), zapKitLogger{logger: logger}))
 	}
 	for _, registrar := range registrars {

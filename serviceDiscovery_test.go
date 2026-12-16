@@ -50,12 +50,20 @@ func TestConsulServiceDiscoveryRegistersAndDeregisters(t *testing.T) {
 
 	closeServiceDiscovery, err := startConsulServiceDiscovery(zap.NewNop(), "http", consulServiceConfig{
 		Client: consulConfig,
-		Registrations: []api.AgentServiceRegistration{{
-			ID:      "caduceus-test",
-			Name:    "caduceus",
-			Address: "127.0.0.1",
-			Port:    8080,
-		}},
+		Registrations: []api.AgentServiceRegistration{
+			{
+				ID:      "caduceus-test",
+				Name:    "caduceus",
+				Address: "127.0.0.1",
+				Port:    8080,
+			},
+			{
+				ID:      "caduceus-metrics",
+				Name:    "caduceus-metrics",
+				Address: "127.0.0.1",
+				Port:    8080,
+			},
+		},
 	})
 	require.NoError(t, err)
 	require.NoError(t, closeServiceDiscovery())
@@ -64,6 +72,8 @@ func TestConsulServiceDiscoveryRegistersAndDeregisters(t *testing.T) {
 	defer mu.Unlock()
 	require.Equal(t, []string{
 		"PUT /v1/agent/service/register",
+		"PUT /v1/agent/service/register",
+		"PUT /v1/agent/service/deregister/caduceus-metrics",
 		"PUT /v1/agent/service/deregister/caduceus-test",
 	}, requests)
 }
