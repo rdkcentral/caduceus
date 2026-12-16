@@ -12,17 +12,17 @@ require (
 	github.com/lestrrat-go/jwx/v4 v4.7.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	github.com/rdkcentral/ancla v0.7.6
+	github.com/rdkcentral/ancla v0.7.7
 	github.com/rdkcentral/arrange v0.5.17
-	github.com/rdkcentral/bascule v1.8.9
-	github.com/rdkcentral/candlelight v0.4.6
-	github.com/rdkcentral/clortho v0.5.10
+	github.com/rdkcentral/bascule v1.8.10
+	github.com/rdkcentral/candlelight v0.4.7
+	github.com/rdkcentral/clortho v0.5.11
 	github.com/rdkcentral/haelu v0.0.5
 	github.com/rdkcentral/httpaux v0.4.9
 	github.com/rdkcentral/praetor v0.1.14
-	github.com/rdkcentral/sallust v0.2.12
+	github.com/rdkcentral/sallust v0.2.13
 	github.com/rdkcentral/touchstone v0.1.12
-	github.com/rdkcentral/webhook-schema v0.2.11
+	github.com/rdkcentral/webhook-schema v0.2.12
 	github.com/rdkcentral/wrp-go/v3 v3.7.6
 	github.com/satori/go.uuid v1.2.0
 	github.com/sethvargo/go-retry v0.7.0
@@ -76,8 +76,8 @@ require (
 	github.com/rdkcentral/chronon v0.1.18 // indirect
 	github.com/rdkcentral/eventor v1.0.55 // indirect
 	github.com/rdkcentral/urlegit v0.1.35 // indirect
-	github.com/rdkcentral/wrp-go/v5 v5.4.9 // indirect
-	github.com/rdkcentral/wrphttp v0.4.5 // indirect
+	github.com/rdkcentral/wrp-go/v5 v5.4.10 // indirect
+	github.com/rdkcentral/wrphttp v0.4.6 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
