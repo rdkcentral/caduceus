@@ -43,17 +43,15 @@ var (
 )
 
 func migratedServerAuthTouchstoneConfig(config touchstone.Config, namespace, subsystem string) touchstone.Config {
-	if config.DefaultNamespace == "" {
+	if namespace != "" {
 		config.DefaultNamespace = namespace
-		if config.DefaultNamespace == "" {
-			config.DefaultNamespace = applicationName
-		}
+	} else if config.DefaultNamespace == "" {
+		config.DefaultNamespace = applicationName
 	}
-	if config.DefaultSubsystem == "" {
+	if subsystem != "" {
 		config.DefaultSubsystem = subsystem
-		if config.DefaultSubsystem == "" {
-			config.DefaultSubsystem = applicationName
-		}
+	} else if config.DefaultSubsystem == "" {
+		config.DefaultSubsystem = applicationName
 	}
 	return config
 }
@@ -81,6 +79,9 @@ func caduceus(arguments []string) int {
 		fmt.Fprintf(os.Stderr, "Unable to configure Viper environment: %s\n", err)
 		return 1
 	}
+	if printVersion(f) {
+		return 0
+	}
 	if err := v.ReadInConfig(); err != nil {
 		fmt.Fprintf(os.Stderr, "Unable to read configuration: %s\n", err)
 		return 1
@@ -102,7 +103,10 @@ func caduceus(arguments []string) int {
 		return 1
 	}
 	logger.Info("initialized Viper environment", zap.String("configurationFile", v.ConfigFileUsed()))
-	startCPUProfile(f, logger)
+	defer writeMemProfile(f, logger)
+	if stopCPUProfile := startCPUProfile(f, logger); stopCPUProfile != nil {
+		defer stopCPUProfile()
+	}
 
 	var tsConfig touchstone.Config
 	// Get touchstone & zap configurations
@@ -131,16 +135,6 @@ func caduceus(arguments []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed metrics setup: %s\n", err)
 		return 1
-	}
-
-	if parseErr, done := printVersion(f, arguments); done {
-		// if we're done, we're exiting no matter what
-		if parseErr != nil {
-			friendlyError := fmt.Sprintf("failed to parse arguments. detailed error: %s", parseErr)
-			logger.Error(friendlyError)
-			os.Exit(1)
-		}
-		os.Exit(0)
 	}
 
 	logger.Info("viper environment successfully initialized", zap.Any("configurationFile", v.ConfigFileUsed()))
@@ -378,17 +372,12 @@ func newHTTPClient(timeouts httpClientTimeout, tracing candlelight.Tracing) *htt
 	}
 }
 
-func printVersion(f *pflag.FlagSet, arguments []string) (error, bool) {
-	printVer := f.BoolP("version", "v", false, "displays the version number")
-	if err := f.Parse(arguments); err != nil {
-		return err, true
-	}
-
-	if *printVer {
+func printVersion(f *pflag.FlagSet) bool {
+	if flag := f.Lookup("version"); flag != nil && flag.Value.String() == "true" {
 		printVersionInfo(os.Stdout)
-		return nil, true
+		return true
 	}
-	return nil, false
+	return false
 }
 
 func printVersionInfo(writer io.Writer) {
@@ -401,5 +390,5 @@ func printVersionInfo(writer io.Writer) {
 }
 
 func main() {
-	os.Exit(caduceus(os.Args))
+	os.Exit(caduceus(os.Args[1:]))
 }

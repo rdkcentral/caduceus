@@ -18,6 +18,7 @@ func configureViper(applicationName string, arguments []string, flags *pflag.Fla
 		flags.StringP("file", "f", applicationName, "base name of the configuration file")
 		flags.StringP("cpuprofile", "c", "cpuprofile", "base name of the cpuprofile file")
 		flags.StringP("memprofile", "m", "memprofile", "base name of the memprofile file")
+		flags.BoolP("version", "v", false, "displays the version number")
 		if err := flags.Parse(arguments); err != nil {
 			return err
 		}
@@ -58,25 +59,55 @@ func configureViper(applicationName string, arguments []string, flags *pflag.Fla
 	return nil
 }
 
-func startCPUProfile(flags *pflag.FlagSet, logger *zap.Logger) {
+func startCPUProfile(flags *pflag.FlagSet, logger *zap.Logger) func() {
 	if flags == nil {
-		return
+		return nil
 	}
 	flag := flags.Lookup("cpuprofile")
-	if flag == nil {
-		return
+	if flag == nil || !flag.Changed {
+		return nil
 	}
 
 	file, err := os.Create(flag.Value.String())
 	if err != nil {
 		logger.Info("could not create CPU profile", zap.Error(err))
-		return
+		return nil
 	}
-	defer file.Close()
 
 	if err := pprof.StartCPUProfile(file); err != nil {
 		logger.Info("could not start CPU profile", zap.Error(err))
+		if err := file.Close(); err != nil {
+			logger.Info("could not close CPU profile", zap.Error(err))
+		}
+		return nil
+	}
+
+	return func() {
+		pprof.StopCPUProfile()
+		if err := file.Close(); err != nil {
+			logger.Info("could not close CPU profile", zap.Error(err))
+		}
+	}
+}
+
+func writeMemProfile(flags *pflag.FlagSet, logger *zap.Logger) {
+	if flags == nil {
 		return
 	}
-	defer pprof.StopCPUProfile()
+	flag := flags.Lookup("memprofile")
+	if flag == nil || !flag.Changed {
+		return
+	}
+
+	file, err := os.Create(flag.Value.String())
+	if err != nil {
+		logger.Info("could not create memory profile", zap.Error(err))
+		return
+	}
+	if err := pprof.WriteHeapProfile(file); err != nil {
+		logger.Info("could not write memory profile", zap.Error(err))
+	}
+	if err := file.Close(); err != nil {
+		logger.Info("could not close memory profile", zap.Error(err))
+	}
 }
