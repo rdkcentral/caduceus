@@ -8,7 +8,6 @@ import (
 	"runtime/pprof"
 	"strings"
 
-	"github.com/rdkcentral/webpa-common/v2/server"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
@@ -32,19 +31,19 @@ func configureViper(applicationName string, arguments []string, flags *pflag.Fla
 	config.AutomaticEnv()
 
 	config.SetDefault("primary.name", applicationName)
-	config.SetDefault("primary.address", server.DefaultPrimaryAddress)
-	config.SetDefault("primary.logConnectionState", server.DefaultLogConnectionState)
-	config.SetDefault("alternate.name", fmt.Sprintf("%s.%s", applicationName, server.AlternateSuffix))
-	config.SetDefault("health.name", fmt.Sprintf("%s.%s", applicationName, server.HealthSuffix))
-	config.SetDefault("health.address", server.DefaultHealthAddress)
-	config.SetDefault("health.logInterval", server.DefaultHealthLogInterval)
-	config.SetDefault("health.logConnectionState", server.DefaultLogConnectionState)
-	config.SetDefault("pprof.name", fmt.Sprintf("%s.%s", applicationName, server.PprofSuffix))
-	config.SetDefault("pprof.address", server.DefaultPprofAddress)
-	config.SetDefault("pprof.logConnectionState", server.DefaultLogConnectionState)
-	config.SetDefault("metric.name", fmt.Sprintf("%s.%s", applicationName, server.MetricsSuffix))
-	config.SetDefault("metric.address", server.DefaultMetricsAddress)
-	config.SetDefault("project", server.DefaultProject)
+	config.SetDefault("primary.address", defaultPrimaryAddress)
+	config.SetDefault("primary.logConnectionState", defaultLogConnectionState)
+	config.SetDefault("alternate.name", fmt.Sprintf("%s.%s", applicationName, alternateSuffix))
+	config.SetDefault("health.name", fmt.Sprintf("%s.%s", applicationName, healthSuffix))
+	config.SetDefault("health.address", defaultHealthAddress)
+	config.SetDefault("health.logInterval", defaultHealthLogInterval)
+	config.SetDefault("health.logConnectionState", defaultLogConnectionState)
+	config.SetDefault("pprof.name", fmt.Sprintf("%s.%s", applicationName, pprofSuffix))
+	config.SetDefault("pprof.address", defaultPprofAddress)
+	config.SetDefault("pprof.logConnectionState", defaultLogConnectionState)
+	config.SetDefault("metric.name", fmt.Sprintf("%s.%s", applicationName, metricsSuffix))
+	config.SetDefault("metric.address", defaultMetricsAddress)
+	config.SetDefault("project", defaultProject)
 
 	configName := applicationName
 	if flags != nil {

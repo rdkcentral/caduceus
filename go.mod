@@ -4,8 +4,10 @@ go 1.27.3
 
 require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+	github.com/go-kit/kit v0.13.0
 	github.com/golang-jwt/jwt v3.2.2+incompatible
 	github.com/gorilla/mux v1.8.1
+	github.com/hashicorp/consul/api v1.35.1
 	github.com/justinas/alice v1.2.0
 	github.com/lestrrat-go/jwx/v4 v4.7.2
 	github.com/prometheus/client_golang v1.25.0
@@ -15,11 +17,12 @@ require (
 	github.com/rdkcentral/bascule v1.8.9
 	github.com/rdkcentral/candlelight v0.4.6
 	github.com/rdkcentral/clortho v0.5.10
+	github.com/rdkcentral/haelu v0.0.5
 	github.com/rdkcentral/httpaux v0.4.9
+	github.com/rdkcentral/praetor v0.1.14
 	github.com/rdkcentral/sallust v0.2.12
 	github.com/rdkcentral/touchstone v0.1.12
 	github.com/rdkcentral/webhook-schema v0.2.11
-	github.com/rdkcentral/webpa-common/v2 v2.10.28
 	github.com/rdkcentral/wrp-go/v3 v3.7.6
 	github.com/satori/go.uuid v1.2.0
 	github.com/sethvargo/go-retry v0.7.0
@@ -34,17 +37,13 @@ require (
 )
 
 require (
-	github.com/VividCortex/gohistogram v1.0.0 // indirect
 	github.com/armon/go-metrics v0.4.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/billhathaway/consistentHash v0.0.0-20140718022140-addea16d2229 // indirect
-	github.com/c9s/goprocinfo v0.0.0-20210130143923-c95fcf8c64a8 // indirect
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
-	github.com/go-kit/kit v0.13.0 // indirect
 	github.com/go-kit/log v0.2.1 // indirect
 	github.com/go-logfmt/logfmt v0.6.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
@@ -53,7 +52,6 @@ require (
 	github.com/go-zookeeper/zk v1.0.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
-	github.com/hashicorp/consul/api v1.35.1 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/hashicorp/go-hclog v1.6.3 // indirect
@@ -63,7 +61,6 @@ require (
 	github.com/hashicorp/go-rootcerts v1.0.2 // indirect
 	github.com/hashicorp/golang-lru v1.0.2 // indirect
 	github.com/hashicorp/serf v0.10.4 // indirect
-	github.com/influxdata/influxdb1-client v0.0.0-20220302092344-a9ab5670611c // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lestrrat-go/dsig v1.5.0 // indirect
 	github.com/lestrrat-go/option/v3 v3.0.0-alpha1 // indirect
@@ -83,7 +80,6 @@ require (
 	github.com/rdkcentral/wrphttp v0.4.5 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
-	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect

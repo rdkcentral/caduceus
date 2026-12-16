@@ -25,7 +25,11 @@ var errRetryStatus = errors.New("retryable response status")
 // retry, e.g. to change the request's URL.  The request body is replayed
 // through GetBody.
 func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry func(*http.Request), next func(*http.Request) (*http.Response, error)) func(*http.Request) (*http.Response, error) {
-	if retries < 1 {
+	var maxRetries uint64
+	if retries > 0 {
+		maxRetries = uint64(retries)
+	}
+	if maxRetries == 0 {
 		return next
 	}
 	if interval < 1 {
@@ -38,12 +42,8 @@ func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry 
 			attempt  int
 		)
 
-		err := retry.Do(request.Context(), retry.WithMaxRetries(uint64(retries), retry.NewConstant(interval)), func(context.Context) error {
+		err := retry.Do(request.Context(), retry.WithMaxRetries(maxRetries, retry.NewConstant(interval)), func(context.Context) error {
 			if attempt > 0 {
-				if response != nil && response.Body != nil {
-					io.Copy(io.Discard, response.Body)
-					response.Body.Close()
-				}
 				if request.GetBody != nil {
 					body, err := request.GetBody()
 					if err != nil {
@@ -61,14 +61,29 @@ func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry 
 			attempt++
 
 			var err error
+			// Ownership moves to the retry loop: it closes retry responses or returns the final response.
+			//nolint:bodyclose
 			response, err = next(request)
 			switch {
-			case err != nil && shouldRetry(err):
-				return retry.RetryableError(err)
-			case err == nil && retryCodes(response.StatusCode):
+			case err != nil:
+				retryable := shouldRetry(err)
+				if retryable && attempt <= retries {
+					drainAndCloseResponse(response)
+					response = nil
+					return retry.RetryableError(err)
+				}
+				closeResponseBody(response)
+				if retryable {
+					return retry.RetryableError(err)
+				}
+				return err
+			case retryCodes(response.StatusCode):
+				if attempt <= retries {
+					drainAndCloseResponse(response)
+				}
 				return retry.RetryableError(fmt.Errorf("%w: %d", errRetryStatus, response.StatusCode))
 			}
-			return err
+			return nil
 		})
 
 		// running out of retries on a status code is not an error, the
@@ -81,6 +96,20 @@ func retryDoer(logger *zap.Logger, retries int, interval time.Duration, onRetry 
 		}
 
 		return response, err
+	}
+}
+
+func drainAndCloseResponse(response *http.Response) {
+	if response == nil || response.Body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+}
+
+func closeResponseBody(response *http.Response) {
+	if response != nil && response.Body != nil {
+		_ = response.Body.Close()
 	}
 }
 

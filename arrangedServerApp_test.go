@@ -27,7 +27,6 @@ import (
 	"github.com/rdkcentral/arrange/arrangetls"
 	"github.com/rdkcentral/touchstone"
 	"github.com/rdkcentral/touchstone/touchhttp"
-	"github.com/rdkcentral/webpa-common/v2/server"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -44,7 +43,7 @@ func TestTouchHTTPConfigMapsErrorHandling(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			config, err := touchHTTPConfig(server.Metric{
+			config, err := touchHTTPConfig(metricServerSettings{
 				HandlerOptions: promhttp.HandlerOpts{ErrorHandling: test.mode},
 			})
 			require.NoError(t, err)
@@ -52,14 +51,14 @@ func TestTouchHTTPConfigMapsErrorHandling(t *testing.T) {
 		})
 	}
 
-	_, err := touchHTTPConfig(server.Metric{
+	_, err := touchHTTPConfig(metricServerSettings{
 		HandlerOptions: promhttp.HandlerOpts{ErrorHandling: promhttp.HandlerErrorHandling(99)},
 	})
 	require.Error(t, err)
 }
 
 func TestBasicServerConfigPreservesClientCA(t *testing.T) {
-	config, _, err := basicServerConfig(server.Basic{
+	config, _, err := basicServerConfig(basicServerSettings{
 		Address:          "127.0.0.1:0",
 		CertificateFile:  []string{"server.pem"},
 		KeyFile:          []string{"server-key.pem"},
@@ -85,14 +84,19 @@ func TestArrangeServerAppServesTouchstoneMetrics(t *testing.T) {
 	require.NoError(t, err)
 	address := probe.Addr().String()
 	require.NoError(t, probe.Close())
+	healthAddress := reserveTestAddress(t)
 
-	webPA := &server.WebPA{
+	webPA := &webpaConfig{
 		ApplicationName: "caduceus",
-		Primary: server.Basic{
+		Primary: basicServerSettings{
 			Name:    "caduceus.primary",
 			Address: "127.0.0.1:0",
 		},
-		Metric: server.Metric{
+		Health: healthServerSettings{
+			Name:    "caduceus.health",
+			Address: healthAddress,
+		},
+		Metric: metricServerSettings{
 			Name:    "caduceus.metrics",
 			Address: address,
 		},
@@ -115,10 +119,18 @@ func TestArrangeServerAppServesTouchstoneMetrics(t *testing.T) {
 	require.NoError(t, err)
 	defer response.Body.Close()
 	require.Equal(t, http.StatusOK, response.StatusCode)
-	require.Equal(t, server.DefaultBuild, response.Header.Get("X-Caduceus-Build"))
+	require.Equal(t, defaultBuild, response.Header.Get("X-Caduceus-Build"))
 	body, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
 	require.Contains(t, string(body), "test_arranged_test_metric 1")
+
+	response, err = http.Get("http://" + healthAddress + "/health")
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	body, err = io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), `"status":"good"`)
 }
 
 func TestArrangeServersRequireTrustedClientCertificatesAndRunPeerVerification(t *testing.T) {
@@ -138,7 +150,7 @@ func TestArrangeServersRequireTrustedClientCertificatesAndRunPeerVerification(t 
 
 	var primaryPeerVerifications atomic.Int32
 	var alternatePeerVerifications atomic.Int32
-	peerVerifier := func(counter *atomic.Int32) server.PeerVerifyCallback {
+	peerVerifier := func(counter *atomic.Int32) func([][]byte, [][]*x509.Certificate) error {
 		return func(_ [][]byte, verifiedChains [][]*x509.Certificate) error {
 			counter.Add(1)
 			if len(verifiedChains) == 0 || len(verifiedChains[0]) == 0 {
@@ -150,9 +162,9 @@ func TestArrangeServersRequireTrustedClientCertificatesAndRunPeerVerification(t 
 			return nil
 		}
 	}
-	webPA := &server.WebPA{
+	webPA := &webpaConfig{
 		ApplicationName: "caduceus",
-		Primary: server.Basic{
+		Primary: basicServerSettings{
 			Name:             "caduceus.primary",
 			Address:          primaryAddress,
 			CertificateFile:  []string{serverCertificatePath},
@@ -160,7 +172,7 @@ func TestArrangeServersRequireTrustedClientCertificatesAndRunPeerVerification(t 
 			ClientCACertFile: clientCAPath,
 			PeerVerifyFunc:   peerVerifier(&primaryPeerVerifications),
 		},
-		Alternate: server.Basic{
+		Alternate: basicServerSettings{
 			Name:             "caduceus.alternate",
 			Address:          alternateAddress,
 			CertificateFile:  []string{serverCertificatePath},

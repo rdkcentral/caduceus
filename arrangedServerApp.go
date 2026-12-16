@@ -17,11 +17,11 @@ import (
 	"github.com/rdkcentral/arrange/arrangehttp"
 	"github.com/rdkcentral/arrange/arrangepprof"
 	"github.com/rdkcentral/arrange/arrangetls"
+	"github.com/rdkcentral/haelu"
 	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/sallust/sallusthttp"
 	"github.com/rdkcentral/touchstone"
 	"github.com/rdkcentral/touchstone/touchhttp"
-	"github.com/rdkcentral/webpa-common/v2/server"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
 	"go.uber.org/zap"
@@ -40,12 +40,34 @@ type serverMetrics struct {
 	rejectedConnections *prometheus.CounterVec
 }
 
-func newArrangeServerApp(logger *zap.Logger, webPA *server.WebPA, handler http.Handler, tf *touchstone.Factory, registerer prometheus.Registerer, gatherer prometheus.Gatherer) (*fx.App, error) {
+func newArrangeServerApp(logger *zap.Logger, webPA *webpaConfig, handler http.Handler, tf *touchstone.Factory, registerer prometheus.Registerer, gatherer prometheus.Gatherer) (*fx.App, error) {
+	module, err := arrangedServerModule(logger, webPA, handler, tf, registerer, gatherer)
+	if err != nil {
+		return nil, err
+	}
+
+	app := fx.New(
+		fx.WithLogger(func() fxevent.Logger {
+			return &fxevent.ZapLogger{Logger: logger}
+		}),
+		fx.Decorate(func(shutdowner fx.Shutdowner) fx.Shutdowner {
+			return &synchronizedShutdowner{Shutdowner: shutdowner}
+		}),
+		module,
+	)
+	if err := app.Err(); err != nil {
+		return nil, fmt.Errorf("initialize arranged server application: %w", err)
+	}
+
+	return app, nil
+}
+
+func arrangedServerModule(logger *zap.Logger, webPA *webpaConfig, handler http.Handler, tf *touchstone.Factory, registerer prometheus.Registerer, gatherer prometheus.Gatherer) (fx.Option, error) {
 	if logger == nil || webPA == nil || handler == nil || tf == nil {
 		return nil, errors.New("logger, WebPA configuration, handler, and touchstone factory are required")
 	}
 	if webPA.Primary.Address == "" {
-		return nil, server.ErrorNoPrimaryAddress
+		return nil, errNoPrimaryAddress
 	}
 
 	headers := serverHeaders(webPA)
@@ -65,12 +87,6 @@ func newArrangeServerApp(logger *zap.Logger, webPA *server.WebPA, handler http.H
 	primaryListener := trackedListenerMiddleware(metrics.activeConnections.WithLabelValues("primary"), metrics.rejectedConnections.WithLabelValues("primary"), webPA.Primary.MaxConnections)
 
 	appOptions := []fx.Option{
-		fx.WithLogger(func() fxevent.Logger {
-			return &fxevent.ZapLogger{Logger: logger}
-		}),
-		fx.Decorate(func(shutdowner fx.Shutdowner) fx.Shutdowner {
-			return &synchronizedShutdowner{Shutdowner: shutdowner}
-		}),
 		provideArrangeServer(arrangedPrimaryServer, primaryConfig, instrumentedHandler, primaryOptions, primaryListener),
 	}
 
@@ -86,7 +102,14 @@ func newArrangeServerApp(logger *zap.Logger, webPA *server.WebPA, handler http.H
 	}
 
 	if webPA.Health.Address != "" {
-		healthHandler := webPA.Health.NewHealth(logger)
+		healthMonitor, err := haelu.NewMonitor()
+		if err != nil {
+			return nil, fmt.Errorf("configure health monitor: %w", err)
+		}
+		healthHandler, err := haelu.NewHandler(haelu.WithMonitor(healthMonitor))
+		if err != nil {
+			return nil, fmt.Errorf("configure health handler: %w", err)
+		}
 		healthMux := http.NewServeMux()
 		healthMux.Handle("/health", healthHandler)
 		healthConfig, healthOptions, err := supportingServerConfig(webPA.Health.Address, webPA.Health.Name, webPA.Health.CertificateFile, webPA.Health.KeyFile, webPA.Health.LogConnectionState, headers, logger, true)
@@ -139,12 +162,7 @@ func newArrangeServerApp(logger *zap.Logger, webPA *server.WebPA, handler http.H
 		)
 	}
 
-	app := fx.New(appOptions...)
-	if err := app.Err(); err != nil {
-		return nil, fmt.Errorf("initialize arranged server application: %w", err)
-	}
-
-	return app, nil
+	return fx.Module("arranged-server", appOptions...), nil
 }
 
 func provideArrangeServer(name string, config arrangehttp.ServerConfig, handler http.Handler, options []arrangehttp.Option[http.Server], listenerMiddleware ...func(net.Listener) net.Listener) fx.Option {
@@ -172,19 +190,19 @@ func provideArrangeServer(name string, config arrangehttp.ServerConfig, handler 
 	return fx.Options(providers...)
 }
 
-func serverHeaders(webPA *server.WebPA) http.Header {
+func serverHeaders(webPA *webpaConfig) http.Header {
 	build, fqdn, region, flavor := webPA.Build, webPA.Server, webPA.Region, webPA.Flavor
 	if build == "" {
-		build = server.DefaultBuild
+		build = defaultBuild
 	}
 	if fqdn == "" {
-		fqdn = server.DefaultServer
+		fqdn = defaultServer
 	}
 	if region == "" {
-		region = server.DefaultRegion
+		region = defaultRegion
 	}
 	if flavor == "" {
-		flavor = server.DefaultFlavor
+		flavor = defaultFlavor
 	}
 	return http.Header{
 		fmt.Sprintf("X-%s-Build", webPA.ApplicationName):      {build},
@@ -195,7 +213,7 @@ func serverHeaders(webPA *server.WebPA) http.Header {
 	}
 }
 
-func basicServerConfig(basic server.Basic, headers http.Header, logger *zap.Logger) (arrangehttp.ServerConfig, []arrangehttp.Option[http.Server], error) {
+func basicServerConfig(basic basicServerSettings, headers http.Header, logger *zap.Logger) (arrangehttp.ServerConfig, []arrangehttp.Option[http.Server], error) {
 	var clientCAs []string
 	if basic.ClientCACertFile != "" {
 		clientCAs = []string{basic.ClientCACertFile}
@@ -207,11 +225,11 @@ func basicServerConfig(basic server.Basic, headers http.Header, logger *zap.Logg
 
 	config := arrangehttp.ServerConfig{
 		Address:           basic.Address,
-		ReadTimeout:       durationOrDefault(basic.ReadTimeout, server.DefaultReadTimeout),
+		ReadTimeout:       durationOrDefault(basic.ReadTimeout, defaultReadTimeout),
 		ReadHeaderTimeout: basic.ReadHeaderTimeout,
-		WriteTimeout:      durationOrDefault(basic.WriteTimeout, server.DefaultWriteTimeout),
-		IdleTimeout:       durationOrDefault(basic.IdleTimeout, server.DefaultIdleTimeout),
-		MaxHeaderBytes:    intOrDefault(basic.MaxHeaderBytes, server.DefaultMaxHeaderBytes),
+		WriteTimeout:      durationOrDefault(basic.WriteTimeout, defaultWriteTimeout),
+		IdleTimeout:       durationOrDefault(basic.IdleTimeout, defaultIdleTimeout),
+		MaxHeaderBytes:    intOrDefault(basic.MaxHeaderBytes, defaultMaxHeaderBytes),
 		Header:            headers,
 		TLS:               tlsConfig,
 	}
@@ -222,7 +240,16 @@ func basicServerConfig(basic server.Basic, headers http.Header, logger *zap.Logg
 			s.SetKeepAlivesEnabled(false)
 		}
 		if basic.PeerVerifyFunc != nil && s.TLSConfig != nil {
-			s.TLSConfig.VerifyPeerCertificate = basic.PeerVerifyFunc
+			s.TLSConfig.VerifyConnection = func(state tls.ConnectionState) error {
+				if len(state.PeerCertificates) == 0 {
+					return nil
+				}
+				rawCertificates := make([][]byte, len(state.PeerCertificates))
+				for i, certificate := range state.PeerCertificates {
+					rawCertificates[i] = certificate.Raw
+				}
+				return basic.PeerVerifyFunc(rawCertificates, state.VerifiedChains)
+			}
 		}
 	}))
 	return config, options, nil
@@ -235,9 +262,9 @@ func supportingServerConfig(address, name string, certificates, keys []string, l
 	}
 	config := arrangehttp.ServerConfig{
 		Address:        address,
-		WriteTimeout:   server.DefaultWriteTimeout,
-		IdleTimeout:    server.DefaultIdleTimeout,
-		MaxHeaderBytes: server.DefaultMaxHeaderBytes,
+		WriteTimeout:   defaultWriteTimeout,
+		IdleTimeout:    defaultIdleTimeout,
+		MaxHeaderBytes: defaultMaxHeaderBytes,
 		Header:         headers,
 		TLS:            tlsConfig,
 	}
@@ -250,22 +277,22 @@ func supportingServerConfig(address, name string, certificates, keys []string, l
 	return config, options, nil
 }
 
-func metricServerConfig(metric server.Metric, headers http.Header, logger *zap.Logger) (arrangehttp.ServerConfig, error) {
+func metricServerConfig(metric metricServerSettings, headers http.Header, logger *zap.Logger) (arrangehttp.ServerConfig, error) {
 	tlsConfig, err := arrangeTLSConfig(metric.CertificateFile, metric.KeyFile, nil, 0, 0)
 	if err != nil {
 		return arrangehttp.ServerConfig{}, err
 	}
 	return arrangehttp.ServerConfig{
 		Address:        metric.Address,
-		WriteTimeout:   server.DefaultWriteTimeout,
-		IdleTimeout:    server.DefaultIdleTimeout,
-		MaxHeaderBytes: server.DefaultMaxHeaderBytes,
+		WriteTimeout:   defaultWriteTimeout,
+		IdleTimeout:    defaultIdleTimeout,
+		MaxHeaderBytes: defaultMaxHeaderBytes,
 		Header:         headers,
 		TLS:            tlsConfig,
 	}, nil
 }
 
-func touchHTTPConfig(metric server.Metric) (touchhttp.Config, error) {
+func touchHTTPConfig(metric metricServerSettings) (touchhttp.Config, error) {
 	var errorHandling string
 	switch metric.HandlerOptions.ErrorHandling {
 	case promhttp.HTTPErrorOnError:
@@ -286,7 +313,7 @@ func touchHTTPConfig(metric server.Metric) (touchhttp.Config, error) {
 	}, nil
 }
 
-func metricServerOptions(metric server.Metric, logger *zap.Logger) []arrangehttp.Option[http.Server] {
+func metricServerOptions(metric metricServerSettings, logger *zap.Logger) []arrangehttp.Option[http.Server] {
 	options := commonServerOptions(metric.Name, metric.LogConnectionState, logger)
 	return append(options, arrangehttp.AsOption[http.Server](func(s *http.Server) {
 		s.SetKeepAlivesEnabled(false)
@@ -346,21 +373,21 @@ func intOrDefault(value, fallback int) int {
 
 func newServerMetrics(tf *touchstone.Factory) (serverMetrics, error) {
 	active, err := tf.NewGaugeVec(prometheus.GaugeOpts{
-		Name: server.ActiveConnections,
+		Name: activeConnections,
 		Help: "The number of active connections associated with a listener",
 	}, "server")
 	if err != nil {
 		return serverMetrics{}, fmt.Errorf("create active connections gauge: %w", err)
 	}
 	rejected, err := tf.NewCounterVec(prometheus.CounterOpts{
-		Name: server.RejectedConnections,
+		Name: rejectedConnections,
 		Help: "The total number of connections rejected due to exceeding the limit",
 	}, "server")
 	if err != nil {
 		return serverMetrics{}, fmt.Errorf("create rejected connections counter: %w", err)
 	}
 	maxProcs, err := tf.NewGauge(prometheus.GaugeOpts{
-		Name: server.MaxProcs,
+		Name: maximumProcessors,
 		Help: "The number of current maximum processors this processes is allowed to use.",
 	})
 	if err != nil {
@@ -373,21 +400,21 @@ func newServerMetrics(tf *touchstone.Factory) (serverMetrics, error) {
 
 func instrumentServerHandler(tf *touchstone.Factory, handler http.Handler) (http.Handler, error) {
 	requests, err := tf.NewCounterVec(prometheus.CounterOpts{
-		Name: server.APIRequestsTotal,
+		Name: apiRequestsTotal,
 		Help: "A counter for requests to the handler",
 	}, "code", "method")
 	if err != nil {
 		return nil, fmt.Errorf("create API requests counter: %w", err)
 	}
 	inFlight, err := tf.NewGaugeVec(prometheus.GaugeOpts{
-		Name: server.InFlightRequests,
+		Name: inFlightRequests,
 		Help: "A gauge of requests currently being served by the handler.",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create in-flight requests gauge: %w", err)
 	}
 	duration, err := tf.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    server.RequestDurationSeconds,
+		Name:    requestDurationSeconds,
 		Help:    "A histogram of latencies for requests.",
 		Buckets: []float64{0.0625, 0.125, .25, .5, 1, 5, 10, 20, 40, 80, 160},
 	})
@@ -395,7 +422,7 @@ func instrumentServerHandler(tf *touchstone.Factory, handler http.Handler) (http
 		return nil, fmt.Errorf("create request duration histogram: %w", err)
 	}
 	requestSize, err := tf.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    server.RequestSizeBytes,
+		Name:    requestSizeBytes,
 		Help:    "A histogram of request sizes for requests.",
 		Buckets: []float64{200, 500, 900, 1500},
 	})
@@ -403,7 +430,7 @@ func instrumentServerHandler(tf *touchstone.Factory, handler http.Handler) (http
 		return nil, fmt.Errorf("create request size histogram: %w", err)
 	}
 	responseSize, err := tf.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    server.ResponseSizeBytes,
+		Name:    responseSizeBytes,
 		Help:    "A histogram of response sizes for requests.",
 		Buckets: []float64{200, 500, 900, 1500},
 	})
@@ -411,7 +438,7 @@ func instrumentServerHandler(tf *touchstone.Factory, handler http.Handler) (http
 		return nil, fmt.Errorf("create response size histogram: %w", err)
 	}
 	headerDuration, err := tf.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    server.TimeWritingHeaderSeconds,
+		Name:    timeWritingHeaderSeconds,
 		Help:    "A histogram of latencies for writing HTTP headers.",
 		Buckets: []float64{0, 1, 2, 3},
 	})

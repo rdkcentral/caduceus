@@ -596,6 +596,8 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	// Send it
 	obs.logger.Debug("attempting to send event", zap.String("event.source", msg.Source), zap.String("event.destination", msg.Destination))
 
+	// The response body is closed below after client.Do returns.
+	//nolint:bodyclose
 	retryer := retryDoer(obs.logger, obs.deliveryRetries, obs.deliveryInterval, updateRequest, obs.sender.Do)
 	client := obs.clientMiddleware(doerFunc(retryer))
 	resp, err := client.Do(req)
@@ -617,14 +619,15 @@ func (obs *CaduceusOutboundSender) send(urls *ring.Ring, secret, acceptType stri
 	} else {
 		// Report Result
 		code = strconv.Itoa(resp.StatusCode)
-		// read until the response is complete before closing to allow
-		// connection reuse
-		if resp.Body != nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
-
 		deliveryCounterLabels = prometheus.Labels{urlLabel: req.URL.String(), reasonLabel: reason, codeLabel: code, eventLabel: eventType}
+	}
+
+	if resp != nil && resp.Body != nil {
+		if err == nil {
+			// Drain successful responses to allow connection reuse.
+			io.Copy(io.Discard, resp.Body)
+		}
+		resp.Body.Close()
 	}
 
 	obs.metrics.deliveryCounter.With(deliveryCounterLabels).Add(1.0)

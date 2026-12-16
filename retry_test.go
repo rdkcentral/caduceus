@@ -43,6 +43,8 @@ func TestRetryDoer(t *testing.T) {
 				return &http.Response{StatusCode: tc.statuses[len(bodies)-1], Body: http.NoBody}, nil
 			}
 			retries := 0
+			// Each test closes the returned response body.
+			//nolint:bodyclose
 			doer := retryDoer(zap.NewNop(), tc.retries, time.Millisecond, func(r *http.Request) {
 				retries++
 				r.URL.Path = "/next"
@@ -53,6 +55,7 @@ func TestRetryDoer(t *testing.T) {
 
 			resp, err := doer(req)
 			require.NoError(t, err)
+			defer resp.Body.Close()
 			assert.Equal(t, tc.expectStatus, resp.StatusCode)
 			assert.Len(t, bodies, tc.expectCalls)
 			assert.Equal(t, tc.expectCalls-1, retries)
@@ -90,6 +93,8 @@ func TestRetryDoerUpdatesHostForAlternateDestination(t *testing.T) {
 	request.Host = firstURL.Host
 
 	client := &http.Client{Timeout: 50 * time.Millisecond}
+	// This test closes the returned response body.
+	//nolint:bodyclose
 	doer := retryDoer(zap.NewNop(), 1, time.Millisecond, func(request *http.Request) {
 		request.URL.Scheme = alternateURL.Scheme
 		request.URL.Host = alternateURL.Host
@@ -113,12 +118,15 @@ func TestRetryDoerRetriesPerAttemptDeadline(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 	}
+	// This test closes the returned response body.
+	//nolint:bodyclose
 	doer := retryDoer(zap.NewNop(), 1, time.Millisecond, func(*http.Request) {}, next)
 	request, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
 	require.NoError(t, err)
 
 	response, err := doer(request)
 	require.NoError(t, err)
+	defer response.Body.Close()
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Equal(t, 2, attempts)
 }

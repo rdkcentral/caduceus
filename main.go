@@ -26,13 +26,6 @@ import (
 	"github.com/rdkcentral/touchstone"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
-
-	"github.com/rdkcentral/webpa-common/v2/adapter"
-
-	// nolint:staticcheck
-	// nolint:staticcheck
-	"github.com/rdkcentral/webpa-common/v2/server"
-	"github.com/rdkcentral/webpa-common/v2/service/servicecfg"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gorilla/mux/otelmux"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -93,7 +86,7 @@ func caduceus(arguments []string) int {
 		return 1
 	}
 
-	webPA := &server.WebPA{ApplicationName: applicationName}
+	webPA := &webpaConfig{ApplicationName: applicationName}
 	if err := v.Unmarshal(webPA); err != nil {
 		fmt.Fprintf(os.Stderr, "Unable to unmarshal server configuration: %s\n", err)
 		return 1
@@ -298,18 +291,18 @@ func caduceus(arguments []string) int {
 	if !v.IsSet("service") {
 		logger.Info("no service discovery configured")
 	} else {
-		var log = &adapter.Logger{
-			Logger: logger,
-		}
-		e, err := servicecfg.NewEnvironment(log, v.Sub("service"))
+		closeServiceDiscovery, err := startServiceDiscovery(logger, v.Sub("service"))
 		if err != nil {
 			logger.Error("Unable to initialize service discovery environment", zap.Error(err))
 			return 4
 		}
 
-		defer e.Close()
+		defer func() {
+			if err := closeServiceDiscovery(); err != nil {
+				logger.Error("failed to stop service discovery environment", zap.Error(err))
+			}
+		}()
 		logger.Info("service discovery environment successfully initialized", zap.Any("configurationFile", v.ConfigFileUsed()))
-		e.Register()
 	}
 
 	logger.Info("Caduceus is up and running!", zap.Any("elapsedTime", time.Since(beginCaduceus)))
