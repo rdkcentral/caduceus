@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/rdkcentral/webpa-common/v2/adapter"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
+	"github.com/rdkcentral/sallust"
 	"github.com/rdkcentral/wrp-go/v3"
 )
 
@@ -102,7 +102,7 @@ func getFakeFactory() *SenderWrapperFactory {
 		NumWorkersPerSender: 10,
 		QueueSizePerSender:  10,
 		CutOffPeriod:        30 * time.Second,
-		Logger:              adapter.DefaultLogger().Logger,
+		Logger:              sallust.Default(),
 		Linger:              0 * time.Second,
 		Metrics: SenderWrapperMetrics{
 			eventType: fakeIgnore,
@@ -131,13 +131,6 @@ func TestInvalidLinger(t *testing.T) {
 	assert.Nil(sw)
 	assert.NotNil(err)
 }
-
-// Commenting this test out is accumulating technical debt.
-// The reason this code doesn't work now is because the timeout in webpa-common
-// is hard coded to 5min at this point.  The ways to address this are:
-// 1. Remove the limitation of 5min as the only timeout
-// -or-
-// 2. Add a mock for the webhook implementation
 
 func TestSwSimple(t *testing.T) {
 	assert := assert.New(t)

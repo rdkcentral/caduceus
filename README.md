@@ -203,12 +203,9 @@ If you'd like to build it without make, follow these instructions based on your 
 go mod vendor
 docker build -t caduceus:local -f deploy/Dockerfile .
 ```
-This allows you to test local changes to a dependency. For example, you can build 
-a caduceus image with the changes to an upcoming changes to [webpa-common](https://github.com/rdkcentral/webpa-common) by using the [replace](https://golang.org/ref/mod#go) directive in your go.mod file like so:
-```
-replace github.com/rdkcentral/webpa-common v1.10.2 => ../webpa-common
-```
-**Note:** if you omit `go mod vendor`, your build will fail as the path `../webpa-common` does not exist on the builder container.
+To test local changes to a dependency, add a temporary [replace](https://golang.org/ref/mod#go)
+directive in `go.mod` and run `go mod vendor` before building. Do not commit
+machine-specific filesystem paths.
 
 - Building a specific version
 ```bash
