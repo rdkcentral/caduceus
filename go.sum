@@ -190,8 +190,8 @@ github.com/rdkcentral/ancla v0.7.7 h1:ZH8mmMpGqGvw3YcicvA5M97KOANo70Ax2KlZPGr3eD
 github.com/rdkcentral/ancla v0.7.7/go.mod h1:EHz+RQVheGIWJ+xl8hFs/XcztmbPHoPUc1PmyqgA1qo=
 github.com/rdkcentral/arrange v0.5.17 h1:O1jiubcrZJ+geaNAGTB7BsU3Mij5CXrzux9OBc25XUs=
 github.com/rdkcentral/arrange v0.5.17/go.mod h1:fSyAXlX2wjaXlRqQNh0m+OAUp+q0dqMBBgGPl3WO8+Q=
-github.com/rdkcentral/bascule v1.8.10 h1:GvVhQrTROFbia1SBBKdG1Dv7fta5EqbGI/A5Z+GJn98=
-github.com/rdkcentral/bascule v1.8.10/go.mod h1:C667ww668GWKXVQDD1hcCJ2eoykv+ait/8vk+IACov4=
+github.com/rdkcentral/bascule v1.8.11 h1:kSnXEisdiCTSBVxCsye6an36UPn1LOwUJ/lgPyIPUk4=
+github.com/rdkcentral/bascule v1.8.11/go.mod h1:5GzMC+AeXafwikcrC+DOOi/INHF07fMdSIqKbgFJ5TU=
 github.com/rdkcentral/candlelight v0.4.7 h1:pwERFN28pSv3TsN2bba3QIAd/x/udXFeZPmAUoKwUhQ=
 github.com/rdkcentral/candlelight v0.4.7/go.mod h1:l5q+WQpfjakz3jL1UZtm7pTCTwEdsXXqPgmbnuhUdJ0=
 github.com/rdkcentral/chronon v0.1.18 h1:nfbP5clSr1c2DQiJE2mPNocw4EaMppxDs0+5KTtNIec=
