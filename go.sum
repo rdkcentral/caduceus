@@ -192,8 +192,8 @@ github.com/rdkcentral/arrange v0.5.17 h1:O1jiubcrZJ+geaNAGTB7BsU3Mij5CXrzux9OBc2
 github.com/rdkcentral/arrange v0.5.17/go.mod h1:fSyAXlX2wjaXlRqQNh0m+OAUp+q0dqMBBgGPl3WO8+Q=
 github.com/rdkcentral/bascule v1.8.10 h1:GvVhQrTROFbia1SBBKdG1Dv7fta5EqbGI/A5Z+GJn98=
 github.com/rdkcentral/bascule v1.8.10/go.mod h1:C667ww668GWKXVQDD1hcCJ2eoykv+ait/8vk+IACov4=
-github.com/rdkcentral/candlelight v0.4.7 h1:pwERFN28pSv3TsN2bba3QIAd/x/udXFeZPmAUoKwUhQ=
-github.com/rdkcentral/candlelight v0.4.7/go.mod h1:l5q+WQpfjakz3jL1UZtm7pTCTwEdsXXqPgmbnuhUdJ0=
+github.com/rdkcentral/candlelight v0.4.9 h1:1TIc9WCbOBhf3VG/MhJFwA013w+xf2YNp/VnhptI3hA=
+github.com/rdkcentral/candlelight v0.4.9/go.mod h1:4TAqhquOGRG8JmewFNHOf9jbgH4ZWIxwDtnnzLEWJmo=
 github.com/rdkcentral/chronon v0.1.18 h1:nfbP5clSr1c2DQiJE2mPNocw4EaMppxDs0+5KTtNIec=
 github.com/rdkcentral/chronon v0.1.18/go.mod h1:5YKbczXD23NG/cWo8pm4cd/zV95EGm0nHHjmIUxeIi8=
 github.com/rdkcentral/clortho v0.5.11 h1:2KMHNxn1s7/wYyrPsnpHGMCQMjjAxf7QHAdiB5Nn+BA=
@@ -218,8 +218,8 @@ github.com/rdkcentral/wrp-go/v3 v3.7.6 h1:x/kVBqekqgnwh3eu6DbBe372jf+FDx/wAW1dPZ
 github.com/rdkcentral/wrp-go/v3 v3.7.6/go.mod h1:LHjIKaZxu1gM5gyR9UJU7EB0D79UjUIzb3GMKbyVzbQ=
 github.com/rdkcentral/wrp-go/v5 v5.4.10 h1:73UKFVUWZwd/08gmRlSzAf3NQnAWsOoz9b9FEgzzAxw=
 github.com/rdkcentral/wrp-go/v5 v5.4.10/go.mod h1:qxUzZD2aPqnhxmQHl55R+nbogR0F5kJReQnPcGenZpg=
-github.com/rdkcentral/wrphttp v0.4.6 h1:w0GMgBA/hDGZ/tOcfJfhdDONB6wtvz8lH+uyCcP7+JU=
-github.com/rdkcentral/wrphttp v0.4.6/go.mod h1:XKYHzsHp84ngzEe+5AWsUuUeYxd2YVHLwtAcvZrUf9c=
+github.com/rdkcentral/wrphttp v0.4.8 h1:UnAeFFcgM7c4F3gQ1xioZ7q6OOK8dG8DUxLWMc7EtE8=
+github.com/rdkcentral/wrphttp v0.4.8/go.mod h1:dmB6xFg1Sx5Q3PRaCHiajduesmzialxWHo9eFxoYE3A=
 github.com/rogpeppe/go-internal v1.9.0 h1:73kH8U+JUqXU8lRuOHeVHaa/SZPifC7BkcraZVejAe8=
 github.com/rogpeppe/go-internal v1.9.0/go.mod h1:WtVeX8xhTBvf0smdhujwtBcq4Qrzq/fJaraNFVN+nFs=
 github.com/sagikazarmark/locafero v0.11.0 h1:1iurJgmM9G3PA/I+wWYIOw/5SyBtxapeHDcg+AAIFXc=
