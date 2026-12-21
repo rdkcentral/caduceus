@@ -22,7 +22,7 @@ require (
 	github.com/rdkcentral/praetor v0.1.14
 	github.com/rdkcentral/sallust v0.2.13
 	github.com/rdkcentral/touchstone v0.1.12
-	github.com/rdkcentral/webhook-schema v0.2.12
+	github.com/rdkcentral/webhook-schema v0.2.13
 	github.com/rdkcentral/wrp-go/v3 v3.7.6
 	github.com/satori/go.uuid v1.2.0
 	github.com/sethvargo/go-retry v0.7.0

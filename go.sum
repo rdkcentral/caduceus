@@ -212,8 +212,8 @@ github.com/rdkcentral/touchstone v0.1.12 h1:4rfDLeeQSw2mNddN1nHkpDdaWa6WD4FqDGw2
 github.com/rdkcentral/touchstone v0.1.12/go.mod h1:oVDBdBCfK5EPm3FtNE6BN443qeOcKGfsctokMt9dJ8o=
 github.com/rdkcentral/urlegit v0.1.35 h1:mpAVvzeQs6eEFxBkfPhnZJRotlPhA/puZZjxIgvMy5o=
 github.com/rdkcentral/urlegit v0.1.35/go.mod h1:lMFALFJODrG95cx3PwCf+Gl/BCMWYGUQUy7aRp8kD5M=
-github.com/rdkcentral/webhook-schema v0.2.12 h1:ANFT4kIf5aW01/BiSjQzYCQu2ZvQHDwJIU9Fg0hMnFE=
-github.com/rdkcentral/webhook-schema v0.2.12/go.mod h1:QRaLBe/Srk6XDy//RjnsYhf+Jk6JwFvmPPCHSeS4R+E=
+github.com/rdkcentral/webhook-schema v0.2.13 h1:sBfFAQ4zjw4TaBf7RZXPm8DPY5hKpavkjvCyfgS9x/M=
+github.com/rdkcentral/webhook-schema v0.2.13/go.mod h1:QRaLBe/Srk6XDy//RjnsYhf+Jk6JwFvmPPCHSeS4R+E=
 github.com/rdkcentral/wrp-go/v3 v3.7.6 h1:x/kVBqekqgnwh3eu6DbBe372jf+FDx/wAW1dPZVwA98=
 github.com/rdkcentral/wrp-go/v3 v3.7.6/go.mod h1:LHjIKaZxu1gM5gyR9UJU7EB0D79UjUIzb3GMKbyVzbQ=
 github.com/rdkcentral/wrp-go/v5 v5.4.10 h1:73UKFVUWZwd/08gmRlSzAf3NQnAWsOoz9b9FEgzzAxw=
