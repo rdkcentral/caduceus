@@ -17,7 +17,7 @@ require (
 	github.com/rdkcentral/bascule v1.8.10
 	github.com/rdkcentral/candlelight v0.4.7
 	github.com/rdkcentral/clortho v0.5.11
-	github.com/rdkcentral/haelu v0.0.5
+	github.com/rdkcentral/haelu v0.0.6
 	github.com/rdkcentral/httpaux v0.4.9
 	github.com/rdkcentral/praetor v0.1.14
 	github.com/rdkcentral/sallust v0.2.13

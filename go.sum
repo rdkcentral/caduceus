@@ -200,8 +200,8 @@ github.com/rdkcentral/clortho v0.5.11 h1:2KMHNxn1s7/wYyrPsnpHGMCQMjjAxf7QHAdiB5N
 github.com/rdkcentral/clortho v0.5.11/go.mod h1:MIjzf/J+7jUtynYKVLPlENdSiMlnQJ6d0fhhQCEIFIg=
 github.com/rdkcentral/eventor v1.0.55 h1:RQVwoG1v28xw9vGsKNCSlshscBdkkGvuA6hlq2NNZlQ=
 github.com/rdkcentral/eventor v1.0.55/go.mod h1:KhQoWpaYcjoDxtrcVPuM0o/XwCtSI0+HQ6PxOAYYCOY=
-github.com/rdkcentral/haelu v0.0.5 h1:sISEyLORTveOLVTIdijzPkEF5hy0MGXPXE4zdbCEn/4=
-github.com/rdkcentral/haelu v0.0.5/go.mod h1:6tC+Io9vGT0uz9J5uAel+glz5wClUj7M19sRB0omSPc=
+github.com/rdkcentral/haelu v0.0.6 h1:xkSsZg2efywErgEdF1paRL48pByGadu3SOLEkAR0skQ=
+github.com/rdkcentral/haelu v0.0.6/go.mod h1:6tC+Io9vGT0uz9J5uAel+glz5wClUj7M19sRB0omSPc=
 github.com/rdkcentral/httpaux v0.4.9 h1:bpqqqmzARZtRLEpiB5sybQOmH8AHQMuFILHO8rwPa3k=
 github.com/rdkcentral/httpaux v0.4.9/go.mod h1:2SeqsLeAxKw8BhUEjNo9N/kMuWIcbZRsApznnF0sDgE=
 github.com/rdkcentral/praetor v0.1.14 h1:k0R63Iso7gM79BuarFOxa6/tuMJO0wHIX6+UmFe9gv0=
