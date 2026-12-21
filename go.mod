@@ -20,7 +20,7 @@ require (
 	github.com/rdkcentral/haelu v0.0.5
 	github.com/rdkcentral/httpaux v0.4.9
 	github.com/rdkcentral/praetor v0.1.14
-	github.com/rdkcentral/sallust v0.2.13
+	github.com/rdkcentral/sallust v0.2.14
 	github.com/rdkcentral/touchstone v0.1.12
 	github.com/rdkcentral/webhook-schema v0.2.12
 	github.com/rdkcentral/wrp-go/v3 v3.7.6
