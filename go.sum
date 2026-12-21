@@ -186,8 +186,8 @@ github.com/prometheus/procfs v0.0.2/go.mod h1:TjEm7ze935MbeOT/UhFTIMYKhuLP4wbCsT
 github.com/prometheus/procfs v0.0.8/go.mod h1:7Qr8sr6344vo1JqZ6HhLceV9o3AJ1Ff+GxbHq6oeK9A=
 github.com/prometheus/procfs v0.23.0 h1:ad+S6FTkzwaMgacKLM5h6bNKExS+DMH0YiUwXItH/o4=
 github.com/prometheus/procfs v0.23.0/go.mod h1:3AVXO0FqLafyYFU/V/IQRZlC8Rgqz8Dm/x6pKLK+RIk=
-github.com/rdkcentral/ancla v0.7.7 h1:ZH8mmMpGqGvw3YcicvA5M97KOANo70Ax2KlZPGr3eD8=
-github.com/rdkcentral/ancla v0.7.7/go.mod h1:EHz+RQVheGIWJ+xl8hFs/XcztmbPHoPUc1PmyqgA1qo=
+github.com/rdkcentral/ancla v0.7.8 h1:Z+I4HGZrcey7Ln9pD7LmjbhAVM4qsxDs+i1pYSKMuRo=
+github.com/rdkcentral/ancla v0.7.8/go.mod h1:EHz+RQVheGIWJ+xl8hFs/XcztmbPHoPUc1PmyqgA1qo=
 github.com/rdkcentral/arrange v0.5.17 h1:O1jiubcrZJ+geaNAGTB7BsU3Mij5CXrzux9OBc25XUs=
 github.com/rdkcentral/arrange v0.5.17/go.mod h1:fSyAXlX2wjaXlRqQNh0m+OAUp+q0dqMBBgGPl3WO8+Q=
 github.com/rdkcentral/bascule v1.8.10 h1:GvVhQrTROFbia1SBBKdG1Dv7fta5EqbGI/A5Z+GJn98=
